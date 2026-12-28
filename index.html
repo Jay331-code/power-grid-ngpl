@@ -3,50 +3,55 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>US Power Grid + NGPL · v1.1.0</title>
+  <title>US Power Grid + NGPL · v1.2.0</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23FACC15'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <canvas id="map-canvas" aria-label="US Power Grid and NGPL interactive map"></canvas>
+  <div class="map-stage" id="map-stage">
+    <canvas id="map-canvas" aria-label="North America Power Grid and NGPL interactive map"></canvas>
+  </div>
 
   <!-- Top HUD -->
-  <header class="hud-top">
-    <div class="hud-row">
+  <header class="hud-top" id="hud-top">
+    <div class="hud-row hud-row-1">
       <div class="brand-pill">
         <span class="brand-dot"></span>
         <span class="brand-title">US Power Grid + NGPL</span>
-        <span class="brand-ver mono">v1.1.0</span>
+        <span class="brand-ver mono">v1.2.0</span>
       </div>
 
       <div class="kpi-strip" id="kpi-strip">
         <div class="kpi-pill">
           <span class="micro-label">US Demand</span>
-          <span class="kpi-val mono" id="kpi-demand">-- GW</span>
+          <span class="kpi-val mono" id="kpi-demand">&mdash;</span>
         </div>
         <div class="kpi-pill">
           <span class="micro-label" title="Gross interchange: half the sum of absolute regional net interchange (EIA-930)">Gross Interchange</span>
-          <span class="kpi-val mono" id="kpi-interchange">-- GW</span>
+          <span class="kpi-val mono" id="kpi-interchange">&mdash;</span>
         </div>
         <div class="kpi-pill">
           <span class="micro-label">Regions Under Strain</span>
-          <span class="kpi-val mono warn" id="kpi-strain">-- / 13</span>
+          <span class="kpi-val mono warn" id="kpi-strain">&mdash;</span>
         </div>
         <div class="kpi-pill">
           <span class="micro-label">Gas Plants &le; 25 mi</span>
-          <span class="kpi-val mono gas" id="kpi-gas-near">--</span>
+          <span class="kpi-val mono gas" id="kpi-gas-near">&mdash;</span>
         </div>
       </div>
 
       <div class="hud-spacer"></div>
 
-      <button class="btn-pill" id="btn-theme" type="button" title="Toggle Dark / Light theme">
+      <button class="btn-pill btn-theme" id="btn-theme" type="button" title="Toggle Dark / Light theme">
         <span id="theme-icon">&#9788;</span>
         <span id="theme-label">Light</span>
       </button>
     </div>
 
-    <div class="hud-row">
+    <div class="hud-row hud-row-2">
       <button class="btn-pill ngpl-active" id="btn-ngpl" type="button">
         <span class="pill-dot" style="background: var(--ngpl-gold);"></span>
         <span>NGPL Footprint</span>
@@ -56,9 +61,9 @@
       <!-- Power Grid Popover Trigger -->
       <div class="popover-wrap">
         <button class="btn-pill" id="btn-power" type="button">
-          <span class="pill-dot" style="background: var(--accent);"></span>
+          <span class="pill-dot" style="background: var(--metered);"></span>
           <span>Power Grid</span>
-          <span class="pill-badge mono" id="badge-power">OFF</span>
+          <span class="pill-badge mono" id="badge-power">ON</span>
         </button>
 
         <div class="popover" id="pop-power" role="dialog" aria-label="Power Grid layers">
@@ -69,29 +74,45 @@
 
           <div class="pop-section">
             <label class="check-row all-on-row" id="all-on-row">
-              <span class="all-on-text"><span class="all-on-title">All Power Grid Layers</span><span class="all-on-sub">Flows, strain, lines, dots, plants</span></span>
+              <span class="all-on-text"><span class="all-on-title">All Power Grid Layers</span><span class="all-on-sub">Metered, strain, lines, dots, plants</span></span>
               <span class="all-on-ctl"><span class="all-on-pill mono" id="all-on-label">All On</span><input type="checkbox" id="chk-all-on" aria-label="All On: stack every power grid layer" /></span>
             </label>
           </div>
 
           <div class="pop-section">
-            <span class="micro-label">Background Mode</span>
-            <div class="seg-group" id="bg-mode-group">
-              <button class="seg-btn active" data-bg="off" type="button"><span>Off</span><span class="mono">Default</span></button>
-              <button class="seg-btn" data-bg="flows" type="button"><span>Flows &amp; Net Interchange</span><span class="mono">EIA-930</span></button>
-              <button class="seg-btn" data-bg="strain" type="button"><span>Grid Strain &amp; Spare Reserve</span><span class="mono">EIA-930</span></button>
-            </div>
+            <span class="micro-label">Dual-Layer Flows</span>
+            <label class="check-row" id="row-metered">
+              <span class="flow-row-label">
+                <span class="swatch-metered" aria-hidden="true"></span>
+                <span>Metered EIA Flows</span>
+              </span>
+              <input type="checkbox" id="chk-metered" checked />
+            </label>
+            <label class="check-row disabled-row" id="row-estimated" title="No estimated state-to-state dataset loaded yet">
+              <span class="flow-row-stack">
+                <span class="flow-row-label">
+                  <span class="swatch-estimated" aria-hidden="true"></span>
+                  <span>Estimated State Flows</span>
+                </span>
+                <span class="disabled-note" id="estimated-note">No estimated data yet</span>
+              </span>
+              <input type="checkbox" id="chk-estimated" disabled />
+            </label>
           </div>
 
           <div class="pop-section">
-            <span class="micro-label">Transmission &amp; Motion</span>
+            <span class="micro-label">Grid Condition &amp; Wires</span>
+            <label class="check-row">
+              <span>Grid Strain &amp; Spare Reserve</span>
+              <input type="checkbox" id="chk-strain" />
+            </label>
             <label class="check-row">
               <span>230 kV+ Transmission Lines</span>
               <input type="checkbox" id="chk-tx" />
             </label>
             <label class="check-row">
               <span>Animate Flow Dots</span>
-              <input type="checkbox" id="chk-anim" />
+              <input type="checkbox" id="chk-anim" checked />
             </label>
           </div>
 
@@ -118,10 +139,11 @@
           <div class="freshness-box" id="freshness-box">
             <div class="fresh-row">
               <span class="micro-label">Data Freshness</span>
+              <span class="loading-pill mono" id="loading-pill">LOADING</span>
               <span class="lag-pill" id="lag-pill" style="display:none;">LAGGED</span>
             </div>
-            <div class="fresh-row mono"><span>Demand:</span><span id="ts-demand">--</span></div>
-            <div class="fresh-row mono"><span>Flows:</span><span id="ts-flows">--</span></div>
+            <div class="fresh-row mono"><span>Demand:</span><span id="ts-demand">&mdash;</span></div>
+            <div class="fresh-row mono"><span>Flows:</span><span id="ts-flows">&mdash;</span></div>
             <button class="link-btn" id="btn-sources" type="button">Sources &amp; Methodology</button>
           </div>
         </div>
@@ -138,7 +160,7 @@
         <div class="popover" id="pop-dc" role="dialog" aria-label="Data Center overlay">
           <div class="pop-head">
             <span class="pop-title">US Data Centers</span>
-            <button class="pop-done" id="btn-dc-done" type="button">Done &times;</button>
+            <button class="pop-done" id="btn-dc-done" type="button">Close &times;</button>
           </div>
 
           <div class="pop-section">
@@ -161,9 +183,9 @@
           <div class="freshness-box">
             <div class="fresh-row">
               <span class="micro-label">Open-Data Cross-Check</span>
-              <span class="pill-badge mono" id="dc-xcheck-badge">--</span>
+              <span class="pill-badge mono" id="dc-xcheck-badge">&mdash;</span>
             </div>
-            <div class="fresh-row mono"><span>FracTracker Edit:</span><span id="ts-ft">--</span></div>
+            <div class="fresh-row mono"><span>FracTracker Edit:</span><span id="ts-ft">&mdash;</span></div>
             <button class="link-btn" id="btn-mismatch" type="button">View Nightly Mismatch Log</button>
           </div>
         </div>
@@ -171,23 +193,37 @@
     </div>
   </header>
 
-  <!-- Map Zoom Controls -->
-  <div class="map-controls">
-    <button class="map-ctrl-btn" id="btn-zoom-in" type="button" title="Zoom in">+</button>
-    <button class="map-ctrl-btn" id="btn-zoom-out" type="button" title="Zoom out">&minus;</button>
-    <button class="map-ctrl-btn" id="btn-zoom-reset" type="button" title="Reset US view">&#8962;</button>
+  <!-- Alaska & Hawaii 60%-Scale Inset Panels -->
+  <div class="inset-stack" id="inset-stack" aria-label="Alaska and Hawaii map insets">
+    <div class="inset-card inset-ak" id="inset-card-ak">
+      <span class="inset-label">ALASKA</span>
+      <canvas class="inset-canvas" id="inset-ak"></canvas>
+      <span class="inset-note" id="inset-note-ak">No EIA-930 live flow feed.</span>
+    </div>
+    <div class="inset-card inset-hi" id="inset-card-hi">
+      <span class="inset-label">HAWAII</span>
+      <canvas class="inset-canvas" id="inset-hi"></canvas>
+      <span class="inset-note" id="inset-note-hi">No EIA-930 live flow feed.</span>
+    </div>
   </div>
 
-  <!-- 72-Hour Replay Scrubber (visible ONLY when Flows & Net Interchange is ON) -->
+  <!-- Map Zoom Controls -->
+  <div class="map-controls" id="map-controls">
+    <button class="map-ctrl-btn" id="btn-zoom-in" type="button" title="Zoom in">+</button>
+    <button class="map-ctrl-btn" id="btn-zoom-out" type="button" title="Zoom out">&minus;</button>
+    <button class="map-ctrl-btn" id="btn-zoom-reset" type="button" title="Reset North America view">&#8962;</button>
+  </div>
+
+  <!-- 72-Hour Replay Scrubber (visible ONLY when Metered EIA Flows is ON) -->
   <div class="scrubber" id="scrubber" role="region" aria-label="72-hour flow replay">
     <button class="scrub-play" id="btn-play" type="button" title="Play / Pause replay">&#9654;</button>
     <div class="scrub-mid">
       <div class="scrub-top">
         <span class="micro-label">EIA-930 Flow Replay</span>
         <span class="scrub-default-note" id="scrub-default-note" hidden>Latest complete reporting hour</span>
-        <span class="mono" id="scrub-ts">--</span>
+        <span class="mono scrub-ts" id="scrub-ts">&mdash;</span>
       </div>
-      <input class="scrub-range" id="scrub-range" type="range" min="0" max="65" value="65" />
+      <input class="scrub-range" id="scrub-range" type="range" min="0" max="71" value="47" />
     </div>
   </div>
 

@@ -220,6 +220,41 @@ for reg_id, meta in REGION_META.items():
         STATE_TO_REGION[st] = reg_id
 
 
+
+CROSS_BORDER_TIES = [
+    {"id": "BPAT-BCHA", "us_ba": "BPAT", "us_ba_name": "Bonneville",         "us_region": "NW",   "foreign_ba": "BCHA", "foreign_name": "BC Hydro",        "country": "Canada"},
+    {"id": "NWMT-AESO", "us_ba": "NWMT", "us_ba_name": "NorthWestern Energy","us_region": "NW",   "foreign_ba": "AESO", "foreign_name": "Alberta (AESO)",  "country": "Canada"},
+    {"id": "SWPP-SPC",  "us_ba": "SWPP", "us_ba_name": "SPP",                "us_region": "SWPP", "foreign_ba": "SPC",  "foreign_name": "SaskPower",       "country": "Canada"},
+    {"id": "MISO-MHEB", "us_ba": "MISO", "us_ba_name": "MISO",               "us_region": "MISO", "foreign_ba": "MHEB", "foreign_name": "Manitoba Hydro",  "country": "Canada"},
+    {"id": "MISO-IESO", "us_ba": "MISO", "us_ba_name": "MISO",               "us_region": "MISO", "foreign_ba": "IESO", "foreign_name": "Ontario (IESO)",  "country": "Canada"},
+    {"id": "NYIS-IESO", "us_ba": "NYIS", "us_ba_name": "NYISO",              "us_region": "NYIS", "foreign_ba": "IESO", "foreign_name": "Ontario (IESO)",  "country": "Canada"},
+    {"id": "NYIS-HQT",  "us_ba": "NYIS", "us_ba_name": "NYISO",              "us_region": "NYIS", "foreign_ba": "HQT",  "foreign_name": "Hydro-Quebec",    "country": "Canada"},
+    {"id": "ISNE-HQT",  "us_ba": "ISNE", "us_ba_name": "ISO-NE",             "us_region": "ISNE", "foreign_ba": "HQT",  "foreign_name": "Hydro-Quebec",    "country": "Canada"},
+    {"id": "ISNE-NBSO", "us_ba": "ISNE", "us_ba_name": "ISO-NE",             "us_region": "ISNE", "foreign_ba": "NBSO", "foreign_name": "New Brunswick",   "country": "Canada"},
+    {"id": "CISO-CEN",  "us_ba": "CISO", "us_ba_name": "CAISO",              "us_region": "CISO", "foreign_ba": "CEN",  "foreign_name": "CENACE (Mexico)", "country": "Mexico"},
+    {"id": "ERCO-CEN",  "us_ba": "ERCO", "us_ba_name": "ERCOT",              "us_region": "ERCO", "foreign_ba": "CEN",  "foreign_name": "CENACE (Mexico)", "country": "Mexico"},
+]
+CROSS_BORDER_BY_PAIR = {(t["us_ba"], t["foreign_ba"]): t for t in CROSS_BORDER_TIES}
+
+
+def cross_border_list_for_ts(cb_map: dict, source: str) -> list:
+    out = []
+    for meta in CROSS_BORDER_TIES:
+        val = cb_map.get(meta["id"])
+        out.append({
+            "id": meta["id"],
+            "us_ba": meta["us_ba"],
+            "us_ba_name": meta["us_ba_name"],
+            "us_region": meta["us_region"],
+            "foreign_ba": meta["foreign_ba"],
+            "foreign_name": meta["foreign_name"],
+            "country": meta["country"],
+            "mw": round(val) if val is not None else None,
+            "schematic": True,
+            "source": source,
+        })
+    return out
+
 def parse_eia_utc(s: str):
     s = (s or "").strip()
     if not s:
@@ -348,14 +383,16 @@ def step_eia930_bulk(status: dict):
     ireader = csv.DictReader(io.StringIO(int_text))
     ts_set = set(timeline_ts)
     flows_by_ts = defaultdict(lambda: defaultdict(float))
+    cb_by_ts = defaultdict(dict)
     max_int_utc = None
 
     for row in ireader:
         ba1 = (row.get("Balancing Authority") or "").strip()
         ba2 = (row.get("Directly Interconnected Balancing Authority") or "").strip()
+        cb_meta = CROSS_BORDER_BY_PAIR.get((ba1, ba2))
         r1 = BA_TO_REGION.get(ba1)
         r2 = BA_TO_REGION.get(ba2)
-        if not r1 or not r2 or r1 == r2:
+        if not cb_meta and (not r1 or not r2 or r1 == r2):
             continue
         ts = parse_eia_utc(row.get("UTC Time at End of Hour", ""))
         if not ts or ts < cutoff_parse:
@@ -365,7 +402,12 @@ def step_eia930_bulk(status: dict):
         iso_ts = ts.strftime("%Y-%m-%dT%H:00:00Z")
         if iso_ts not in ts_set:
             continue
-        flows_by_ts[iso_ts][(r1, r2)] += num0(row.get("Interchange (MW)"))
+        raw_val = parse_float(row.get("Interchange (MW)"))
+        if cb_meta:
+            if raw_val is not None:
+                cb_by_ts[iso_ts][cb_meta["id"]] = cb_by_ts[iso_ts].get(cb_meta["id"], 0.0) + raw_val
+            continue
+        flows_by_ts[iso_ts][(r1, r2)] += (raw_val if raw_val is not None else 0.0)
 
     peak72 = {r: 1.0 for r in REGION_META}
     for t in timeline_ts:
@@ -441,6 +483,7 @@ def step_eia930_bulk(status: dict):
             "strained_regions": strain_count,
             "regions": reg_snap,
             "corridors": corridors[:24],
+            "cross_border_ties": cross_border_list_for_ts(cb_by_ts[t], "EIA-930 bulk interchange CSV"),
         })
 
     age_hours = (NOW_UTC - latest_bal_dt).total_seconds() / 3600.0
@@ -546,7 +589,11 @@ def step_power_plants(status: dict, seg_points: list):
             mw = a.get("Total_MW") or a.get("Install_MW") or 0
             if lat is None or lon is None or mw < 1:
                 continue
-            if not (24.0 <= lat <= 50.0 and -126.0 <= lon <= -66.0):
+            st = (a.get("State") or "").strip()
+            in_l48 = (24.0 <= lat <= 50.0 and -126.0 <= lon <= -66.0)
+            in_ak = (st == "Alaska" and 51.0 <= lat <= 72.0 and -180.0 <= lon <= -129.0)
+            in_hi = (st == "Hawaii" and 18.5 <= lat <= 22.8 and -161.0 <= lon <= -154.0)
+            if not (in_l48 or in_ak or in_hi):
                 continue
             if period is None and a.get("Period"):
                 period = str(a.get("Period"))
@@ -581,6 +628,8 @@ def step_power_plants(status: dict, seg_points: list):
 
     gas_total = sum(1 for f in features if f["properties"]["fuel"] == "Natural Gas")
     gas_near = sum(1 for f in features if f["properties"]["fuel"] == "Natural Gas" and (f["properties"]["ngpl_mi"] or 999) <= 25.0)
+    ak_total = sum(1 for f in features if f["properties"]["state"] == "Alaska")
+    hi_total = sum(1 for f in features if f["properties"]["state"] == "Hawaii")
 
     status["power_plants"] = {
         "source": "EIA-860 / EIA-860M / EIA-923 (Federal ArcGIS FeatureServer)",
@@ -588,12 +637,14 @@ def step_power_plants(status: dict, seg_points: list):
         "fetched_ct": fmt_ct(NOW_CT),
         "data_timestamp_ct": f"EIA Period {period}" if period else "Latest EIA-860",
         "total_plants": len(features),
+        "alaska_plants": ak_total,
+        "hawaii_plants": hi_total,
         "natural_gas_plants": gas_total,
         "gas_plants_near_ngpl_25mi": gas_near,
         "size_kb": round(out_path.stat().st_size / 1024, 1),
         "status": "ok",
     }
-    print(f"[Power Plants] {len(features)} Lower-48 plants ({gas_total} Natural Gas, {gas_near} <= 25 mi of NGPL).")
+    print(f"[Power Plants] {len(features)} US plants (Lower-48 + {ak_total} AK + {hi_total} HI; {gas_total} Natural Gas, {gas_near} <= 25 mi of NGPL).")
 
 
 # ---------------------------------------------------------------------------
@@ -1070,16 +1121,26 @@ def step_eia930_api_v2(status: dict, key: str):
         rows_by_ts[iso_ts][reg][fk] += num0(row.get("value"))
 
     flows_by_ts = defaultdict(lambda: defaultdict(float))
+    cb_by_ts = defaultdict(dict)
     max_int_utc = None
     pair_rows = defaultdict(list)
+    cb_rows = defaultdict(list)
     for row in int_rows:
-        r1 = BA_TO_REGION.get((row.get("fromba") or "").strip())
-        r2 = BA_TO_REGION.get((row.get("toba") or "").strip())
+        ba1 = (row.get("fromba") or "").strip()
+        ba2 = (row.get("toba") or "").strip()
+        cb_meta = CROSS_BORDER_BY_PAIR.get((ba1, ba2))
+        r1 = BA_TO_REGION.get(ba1)
+        r2 = BA_TO_REGION.get(ba2)
         iso_ts, dt = _period_to_iso(row.get("period"))
-        if not r1 or not r2 or r1 == r2 or not iso_ts:
+        if not iso_ts:
             continue
         v = parse_float(row.get("value"))
         if v is None:
+            continue
+        if cb_meta:
+            cb_rows[iso_ts].append((cb_meta["id"], v))
+            continue
+        if not r1 or not r2 or r1 == r2:
             continue
         pair_rows[iso_ts].append((r1, r2, v))
     # Keep only hours where interchange is broadly reported (>= 10 region pairs with nonzero flow)
@@ -1101,11 +1162,13 @@ def step_eia930_api_v2(status: dict, key: str):
     for t in timeline_ts:
         for r1, r2, v in pair_rows.get(t, []):
             flows_by_ts[t][(r1, r2)] += v
+        for cid, v in cb_rows.get(t, []):
+            cb_by_ts[t][cid] = cb_by_ts[t].get(cid, 0.0) + v
     if complete_flow_ts:
         max_int_utc = datetime.strptime(complete_flow_ts[-1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
     _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc,
-                     "EIA-930 Electric Grid Monitor (EIA API v2, hourly)")
+                     "EIA-930 Electric Grid Monitor (EIA API v2, hourly)", cb_by_ts)
 
 
 def step_eia930_public_930api(status: dict):
@@ -1120,7 +1183,8 @@ def step_eia930_public_930api(status: dict):
     raise RuntimeError("public 930-api payload received but parser not available for this schema")
 
 
-def _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc, source_label):
+def _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc, source_label, cb_by_ts=None):
+    cb_by_ts = cb_by_ts or defaultdict(dict)
     if not timeline_ts:
         raise RuntimeError("EIA-930 produced no timeline frames")
     latest_ts = timeline_ts[-1]
@@ -1199,6 +1263,7 @@ def _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc, 
             "strained_regions": strain_count,
             "regions": reg_snap,
             "corridors": corridors[:24],
+            "cross_border_ties": cross_border_list_for_ts(cb_by_ts[t], corridor_source),
         })
 
     age_hours = (NOW_UTC - latest_bal_dt).total_seconds() / 3600.0
@@ -1336,9 +1401,18 @@ def annotate_default_frame() -> dict:
     median_real = real_counts[len(real_counts) // 2] if real_counts else 0
     # A trailing hour can contain only a few late-reporting ties; require a broadly reported corridor set.
     min_corridors = max(6, int(round(median_real * 0.5))) if median_real else 1
+    def cb_count(f):
+        return sum(1 for t in (f.get("cross_border_ties") or []) if t.get("mw") is not None)
+
+    max_cb = max((cb_count(f) for f in frames), default=0)
+    min_cb = max(9, max_cb - 1) if max_cb >= 9 else max_cb
+    full_ok = [i for i, f in enumerate(frames) if counts[i] >= 10 and len(real_corridors(f)) >= min_corridors and cb_count(f) >= min_cb]
     real_ok = [i for i, f in enumerate(frames) if counts[i] >= 10 and len(real_corridors(f)) >= min_corridors]
     any_ok = [i for i, f in enumerate(frames) if counts[i] >= 10 and len(f.get("corridors") or []) > 0]
-    if real_ok:
+    if full_ok:
+        idx = full_ok[-1]
+        basis = "latest complete reporting hour with full regional interchange, domestic corridors, and cross-border ties"
+    elif real_ok:
         idx = real_ok[-1]
         basis = "latest hour with at least 10 of 13 regions reporting non-zero net interchange and a broadly reported set of metered corridors"
     elif any_ok:
@@ -1368,7 +1442,7 @@ def annotate_default_frame() -> dict:
 def main():
     import sys
     status = {
-        "dashboard_version": "1.1.0",
+        "dashboard_version": "1.2.0",
         "generated_ct": fmt_ct(NOW_CT),
         "generated_utc": NOW_UTC.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
@@ -1385,8 +1459,10 @@ def main():
             else:
                 raise
     step_power_plants(status, seg_points)
-    step_transmission(status)
-    step_data_centers(status, seg_points)
+    if "--skip-tx" not in sys.argv:
+        step_transmission(status)
+    if "--skip-dc" not in sys.argv:
+        step_data_centers(status, seg_points)
 
     try:
         dflt = annotate_default_frame()
