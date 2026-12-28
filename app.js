@@ -16,6 +16,7 @@
     theme: "dark",
     ngplOn: true,
     bgMode: "off",
+    allOn: false,
     txOn: false,
     animOn: false,
     plantsOn: false,
@@ -125,6 +126,27 @@
     const ic = rd ? rd.net_interchange_mw : null;
     if (ic == null || ic === 0) return "Balanced";
     return ic > 0 ? "Exporting" : "Importing";
+  }
+
+  function flowsShown() { return state.allOn || state.bgMode === "flows"; }
+  function strainShown() { return state.allOn || state.bgMode === "strain"; }
+  function gridBgShown() { return flowsShown() || strainShown(); }
+
+  const ZOOM_MIN = 3.4, ZOOM_MAX = 11.5;
+  function clampZoom(z) { return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)); }
+
+  // Zoom so the world point currently under screen (sx, sy) stays under (tx, ty).
+  function zoomAround(sx, sy, newZoom, tx, ty) {
+    if (tx == null) tx = sx;
+    if (ty == null) ty = sy;
+    const w = screenToWorld(sx, sy);
+    state.zoom = clampZoom(newZoom);
+    const sc = worldScale();
+    const lonX = w[0] - (tx - viewW * 0.5) / sc;
+    const latY = w[1] - (ty - viewH * 0.5) / sc;
+    state.centerLon = Math.max(-135, Math.min(-60, lonX * 360 - 180));
+    const latRad = 2 * Math.atan(Math.exp((0.5 - latY) * 2 * Math.PI)) - Math.PI / 2;
+    state.centerLat = Math.max(20, Math.min(54, (latRad * 180) / Math.PI));
   }
 
   function currentFrame() {
@@ -268,21 +290,26 @@
     btnNgpl.classList.toggle("ngpl-active", state.ngplOn);
     document.getElementById("badge-ngpl").textContent = state.ngplOn ? "ON" : "OFF";
 
-    const powerActive = state.bgMode !== "off" || state.txOn || state.plantsOn;
+    const powerActive = gridBgShown() || state.txOn || state.plantsOn;
     const btnPower = document.getElementById("btn-power");
     btnPower.classList.toggle("active", powerActive);
     const activeParts = [];
-    if (state.bgMode === "flows") activeParts.push("Flows");
-    if (state.bgMode === "strain") activeParts.push("Strain");
-    if (state.txOn) activeParts.push("230kV");
-    if (state.plantsOn) activeParts.push(state.fuelFilter === "Natural Gas" ? "Gas" : state.fuelFilter);
+    if (state.allOn) {
+      activeParts.push("All On");
+    } else {
+      if (flowsShown()) activeParts.push("Flows");
+      if (strainShown()) activeParts.push("Strain");
+      if (state.txOn) activeParts.push("230kV");
+      if (state.plantsOn) activeParts.push(state.fuelFilter === "Natural Gas" ? "Gas" : state.fuelFilter);
+    }
     document.getElementById("badge-power").textContent = powerActive ? activeParts.join(" · ") : "OFF";
 
     const btnDc = document.getElementById("btn-dc");
     btnDc.classList.toggle("dc-active", state.dcOn);
     document.getElementById("badge-dc").textContent = state.dcOn ? (state.dcNearNgpl ? "≤25mi" : "ON") : "OFF";
 
-    document.getElementById("scrubber").classList.toggle("visible", state.bgMode === "flows");
+    document.getElementById("scrubber").classList.toggle("visible", flowsShown());
+    syncLayerControls();
   }
 
   function updateLegend() {
@@ -302,10 +329,10 @@
       );
     }
 
-    const powerActive = state.bgMode !== "off" || state.txOn || state.plantsOn;
+    const powerActive = gridBgShown() || state.txOn || state.plantsOn;
     if (powerActive) {
       let rows = "";
-      if (state.bgMode === "flows") {
+      if (flowsShown()) {
         rows +=
           '<div class="leg-row"><span class="leg-swatch" style="background:' + (isLight ? "rgba(2,132,199,0.25)" : "rgba(56,189,248,0.25)") + ';border:1px solid var(--export);"></span>Net Exporting Region</div>' +
           '<div class="leg-row"><span class="leg-swatch" style="background:' + (isLight ? "rgba(220,38,38,0.25)" : "rgba(248,113,113,0.25)") + ';border:1px solid var(--import);"></span>Net Importing Region</div>';
@@ -313,7 +340,8 @@
         if (fr && fr.corridors && fr.corridors.some(c => c.inferred)) {
           rows += '<div class="leg-row"><span class="leg-line" style="background:transparent;border-top:2px dashed ' + (isLight ? "rgba(2,132,199,0.7)" : "rgba(226,232,240,0.6)") + ';height:0;"></span>Corridor Arrows: Inferred</div>';
         }
-      } else if (state.bgMode === "strain") {
+      }
+      if (strainShown()) {
         rows += '<div class="leg-row"><span class="leg-swatch" style="background:' + (isLight ? "rgba(217,119,6,0.26)" : "rgba(243,178,103,0.26)") + ';border:1.5px solid var(--strain);"></span>Elevated / High Grid Strain</div>';
       }
       if (state.txOn) {
@@ -418,13 +446,13 @@
     }
 
     // 2. POWER-GRID REGION FILL
-    if (state.bgMode !== "off" && frame) {
+    if (gridBgShown() && frame) {
       for (const st of cache.states) {
         if (!st.regionId) continue;
         const rdata = frame.regions[st.regionId];
         if (!rdata) continue;
         let fill = null, stroke = null, lw = 1;
-        if (state.bgMode === "flows") {
+        if (flowsShown()) {
           if (rdata.net_interchange_mw > 0) {
             fill = isLight ? "rgba(2, 132, 199, 0.14)" : "rgba(56, 189, 248, 0.14)";
             stroke = isLight ? "rgba(2, 132, 199, 0.35)" : "rgba(56, 189, 248, 0.30)";
@@ -432,7 +460,7 @@
             fill = isLight ? "rgba(220, 38, 38, 0.14)" : "rgba(248, 113, 113, 0.14)";
             stroke = isLight ? "rgba(220, 38, 38, 0.35)" : "rgba(248, 113, 113, 0.30)";
           }
-        } else if (state.bgMode === "strain") {
+        } else if (strainShown()) {
           if (rdata.strain === "high" || rdata.strain === "elevated") {
             fill = isLight ? "rgba(217, 119, 6, 0.18)" : "rgba(243, 178, 103, 0.18)";
             stroke = isLight ? "rgba(217, 119, 6, 0.65)" : "rgba(243, 178, 103, 0.65)";
@@ -451,6 +479,21 @@
         }
       }
 
+      // Strain stacked on top of Flows: amber borders only, so the flow fills stay readable.
+      if (state.allOn && flowsShown() && strainShown()) {
+        for (const st of cache.states) {
+          if (!st.regionId) continue;
+          const rdata = frame.regions[st.regionId];
+          if (!rdata) continue;
+          if (rdata.strain === "high" || rdata.strain === "elevated") {
+            drawPolyRings(st.rings, sc, cx, cy);
+            ctx.strokeStyle = isLight ? "rgba(180, 83, 9, 0.95)" : "rgba(243, 178, 103, 0.95)";
+            ctx.lineWidth = rdata.strain === "high" ? 2.6 : 1.9;
+            ctx.stroke();
+          }
+        }
+      }
+
     }
 
     // 3. 230 kV+ TRANSMISSION LINES + FLOW DOTS
@@ -464,7 +507,7 @@
       ctx.stroke();
     }
 
-    if (state.bgMode === "flows" && frame && frame.corridors.length) {
+    if (flowsShown() && frame && frame.corridors.length) {
       for (const cor of frame.corridors) {
         const mA = data.eia.regions_meta[cor.from];
         const mB = data.eia.regions_meta[cor.to];
@@ -575,7 +618,7 @@
     }
 
     // 4C. ISO / REGION LABELS — above plants & data centers, below NGPL lines
-    if (state.bgMode !== "off" && frame) {
+    if (gridBgShown() && frame) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineJoin = "round";
@@ -589,7 +632,7 @@
         const pt = worldToScreen(lonToX(meta.centroid[0]), latToY(meta.centroid[1]));
         const sx = pt[0], sy = pt[1];
         if (sx < -40 || sx > viewW + 40 || sy < -40 || sy > viewH + 40) continue;
-        const valTxt = state.bgMode === "flows"
+        const valTxt = flowsShown()
           ? ((rdata.net_interchange_mw >= 0 ? "+" : "") + (rdata.net_interchange_mw / 1000).toFixed(1) + "GW")
           : ((rdata.demand_mw / 1000).toFixed(1) + "GW");
         const name = meta.short.toUpperCase();
@@ -603,6 +646,21 @@
         ctx.strokeText(valTxt, sx, sy + 7);
         ctx.fillStyle = isLight ? "rgba(71,85,105,0.88)" : "rgba(148,163,184,0.88)";
         ctx.fillText(valTxt, sx, sy + 7);
+        if (state.allOn && (rdata.strain === "high" || rdata.strain === "elevated")) {
+          const bw = ctx.measureText(name).width;
+          const bx = sx + bw / 2 + 8;
+          const by = sy - 6;
+          ctx.beginPath();
+          ctx.moveTo(bx, by - 4.5);
+          ctx.lineTo(bx + 4.2, by + 3.4);
+          ctx.lineTo(bx - 4.2, by + 3.4);
+          ctx.closePath();
+          ctx.fillStyle = isLight ? "#B45309" : "#F3B267";
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = halo;
+          ctx.stroke();
+        }
       }
     }
 
@@ -689,7 +747,7 @@
   }
 
   function animTick() {
-    if (state.animOn && state.bgMode === "flows") {
+    if (state.animOn && flowsShown()) {
       state.animPhase = (state.animPhase + 0.0045) % 1;
       render();
     }
@@ -1050,20 +1108,99 @@
   }
 
   let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
+  const activePointers = new Map();
+  let pinching = false;
+  let pinchUsed = false;
+  let pinchStartDist = 1;
+  let pinchStartZoom = state.zoom;
+  let pinchAnchor = [0, 0];
+
+  function canvasPoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function pinchPair() {
+    const pts = Array.from(activePointers.values());
+    return pts.length >= 2 ? [pts[0], pts[1]] : null;
+  }
+
+  function beginPinch() {
+    const pair = pinchPair();
+    if (!pair) return;
+    const dx = pair[1].x - pair[0].x;
+    const dy = pair[1].y - pair[0].y;
+    pinchStartDist = Math.max(1, Math.hypot(dx, dy));
+    pinchStartZoom = state.zoom;
+    const mx = (pair[0].x + pair[1].x) / 2;
+    const my = (pair[0].y + pair[1].y) / 2;
+    pinchAnchor = screenToWorld(mx, my);
+    pinching = true;
+    pinchUsed = true;
+    dragging = false;
+    dragMoved = true;
+  }
+
+  function applyPinch() {
+    const pair = pinchPair();
+    if (!pair || !pinching) return;
+    const dx = pair[1].x - pair[0].x;
+    const dy = pair[1].y - pair[0].y;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const mx = (pair[0].x + pair[1].x) / 2;
+    const my = (pair[0].y + pair[1].y) / 2;
+    const newZoom = clampZoom(pinchStartZoom + Math.log2(dist / pinchStartDist));
+    state.zoom = newZoom;
+    const sc = worldScale();
+    const lonX = pinchAnchor[0] - (mx - viewW * 0.5) / sc;
+    const latY = pinchAnchor[1] - (my - viewH * 0.5) / sc;
+    state.centerLon = Math.max(-135, Math.min(-60, lonX * 360 - 180));
+    const latRad = 2 * Math.atan(Math.exp((0.5 - latY) * 2 * Math.PI)) - Math.PI / 2;
+    state.centerLat = Math.max(20, Math.min(54, (latRad * 180) / Math.PI));
+    tooltipEl.classList.remove("show");
+    render();
+  }
+
+  function resumeSinglePan() {
+    pinching = false;
+    if (activePointers.size === 1) {
+      const only = Array.from(activePointers.values())[0];
+      dragging = true;
+      dragMoved = true;
+      lastX = only.clientX;
+      lastY = only.clientY;
+    } else {
+      dragging = false;
+    }
+  }
 
   canvas.addEventListener("pointerdown", function(e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const pt = canvasPoint(e);
+    activePointers.set(e.pointerId, { x: pt.x, y: pt.y, clientX: e.clientX, clientY: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    if (activePointers.size >= 2) {
+      beginPinch();
+      return;
+    }
     dragging = true;
     dragMoved = false;
+    pinchUsed = false;
     lastX = e.clientX;
     lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
   });
 
   canvas.addEventListener("pointermove", function(e) {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    if (dragging) {
+    const pt = canvasPoint(e);
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: pt.x, y: pt.y, clientX: e.clientX, clientY: e.clientY });
+    }
+    if (activePointers.size >= 2) {
+      if (!pinching) beginPinch();
+      applyPinch();
+      return;
+    }
+    if (dragging && activePointers.size <= 1) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       if (Math.abs(dx) + Math.abs(dy) > 3) dragMoved = true;
@@ -1077,32 +1214,66 @@
       state.centerLat = Math.max(20, Math.min(54, (latRad * 180) / Math.PI));
       tooltipEl.classList.remove("show");
       render();
-    } else {
-      const hit = hitTest(sx, sy);
+    } else if (!dragging) {
+      const hit = hitTest(pt.x, pt.y);
       canvas.style.cursor = hit ? "pointer" : "grab";
       showTooltip(hit, e.clientX, e.clientY);
     }
   });
 
-  canvas.addEventListener("pointerup", function(e) {
-    if (!dragging) return;
+  function endPointer(e) {
+    if (!activePointers.has(e.pointerId) && !dragging) return;
+    activePointers.delete(e.pointerId);
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (activePointers.size >= 2) {
+      beginPinch();
+      return;
+    }
+    if (activePointers.size === 1) {
+      resumeSinglePan();
+      return;
+    }
+    const wasPinch = pinchUsed || pinching;
+    pinching = false;
+    pinchUsed = false;
+    const wasDragging = dragging;
     dragging = false;
+    if (wasPinch) return;
+    if (!wasDragging) return;
     if (!dragMoved) {
       document.getElementById("pop-power").classList.remove("open");
       document.getElementById("pop-dc").classList.remove("open");
-      const rect = canvas.getBoundingClientRect();
-      const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top);
+      const pt = canvasPoint(e);
+      const hit = hitTest(pt.x, pt.y);
       if (hit) {
         tooltipEl.classList.remove("show");
         openDrawer(hit);
       }
     }
-  });
+  }
+
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+
+  // Safari trackpad / touch pinch can also arrive as gesture events.
+  canvas.addEventListener("gesturestart", function(e) { e.preventDefault(); }, { passive: false });
+  canvas.addEventListener("gesturechange", function(e) { e.preventDefault(); }, { passive: false });
 
   canvas.addEventListener("wheel", function(e) {
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.35 : -0.35;
-    state.zoom = Math.max(3.4, Math.min(11.5, state.zoom + delta));
+    const pt = canvasPoint(e);
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= viewH;
+    let dz;
+    if (e.ctrlKey) {
+      // Trackpad pinch is delivered as wheel + ctrlKey, with small deltas.
+      dz = -dy * 0.01;
+    } else {
+      dz = dy < 0 ? 0.35 : (dy > 0 ? -0.35 : 0);
+    }
+    if (!dz) return;
+    zoomAround(pt.x, pt.y, state.zoom + dz);
     render();
   }, { passive: false });
 
@@ -1134,10 +1305,62 @@
   };
   document.getElementById("btn-dc-done").onclick = function() { document.getElementById("pop-dc").classList.remove("open"); };
 
+  function syncLayerControls() {
+    const chkAll = document.getElementById("chk-all-on");
+    if (chkAll) chkAll.checked = !!state.allOn;
+    const row = document.getElementById("all-on-row");
+    if (row) row.classList.toggle("on", !!state.allOn);
+    document.querySelectorAll("#bg-mode-group .seg-btn").forEach(function(b) {
+      const bg = b.dataset.bg;
+      const active = state.allOn ? (bg === "flows" || bg === "strain") : (bg === state.bgMode);
+      b.classList.toggle("active", active);
+    });
+    document.getElementById("chk-tx").checked = !!state.txOn;
+    document.getElementById("chk-anim").checked = !!state.animOn;
+    document.getElementById("chk-plants").checked = !!state.plantsOn;
+    document.querySelectorAll("#fuel-chips .chip").forEach(function(b) {
+      b.classList.remove("active", "gas-active");
+      if (state.plantsOn && b.dataset.fuel === state.fuelFilter) {
+        b.classList.add(state.fuelFilter === "Natural Gas" ? "gas-active" : "active");
+      } else if (!state.plantsOn && b.dataset.fuel === state.fuelFilter) {
+        b.classList.add(state.fuelFilter === "Natural Gas" ? "gas-active" : "active");
+      }
+    });
+  }
+
+  function dropAllOnIfBroken() {
+    if (!state.allOn) return;
+    const complete = state.txOn && state.animOn && state.plantsOn && state.fuelFilter === "All Fuels";
+    if (!complete) state.allOn = false;
+  }
+
+  function setAllOn(on) {
+    state.allOn = !!on;
+    if (on) {
+      state.bgMode = "flows";
+      state.txOn = true;
+      state.animOn = true;
+      state.plantsOn = true;
+      state.fuelFilter = "All Fuels";
+    } else {
+      state.bgMode = "off";
+      state.txOn = false;
+      state.animOn = false;
+      state.plantsOn = false;
+    }
+    updatePills();
+    updateLegend();
+    render();
+  }
+
+  document.getElementById("chk-all-on").onchange = function(e) {
+    setAllOn(e.target.checked);
+  };
+
   document.querySelectorAll("#bg-mode-group .seg-btn").forEach(function(btn) {
     btn.onclick = function() {
+      state.allOn = false;
       state.bgMode = btn.dataset.bg;
-      document.querySelectorAll("#bg-mode-group .seg-btn").forEach(b => b.classList.toggle("active", b === btn));
       updatePills();
       updateLegend();
       render();
@@ -1146,14 +1369,17 @@
 
   document.getElementById("chk-tx").onchange = function(e) {
     state.txOn = e.target.checked;
+    dropAllOnIfBroken();
     updatePills(); updateLegend(); render();
   };
   document.getElementById("chk-anim").onchange = function(e) {
     state.animOn = e.target.checked;
-    render();
+    dropAllOnIfBroken();
+    updatePills(); updateLegend(); render();
   };
   document.getElementById("chk-plants").onchange = function(e) {
     state.plantsOn = e.target.checked;
+    dropAllOnIfBroken();
     updatePills(); updateLegend(); render();
   };
   document.getElementById("chk-plants-near").onchange = function(e) {
@@ -1172,6 +1398,7 @@
         state.plantsOn = true;
         document.getElementById("chk-plants").checked = true;
       }
+      dropAllOnIfBroken();
       document.querySelectorAll("#fuel-chips .chip").forEach(function(b) {
         b.classList.remove("active", "gas-active");
         if (b === btn) b.classList.add(btn.dataset.fuel === "Natural Gas" ? "gas-active" : "active");

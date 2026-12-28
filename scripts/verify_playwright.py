@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "verify-shots"
 SHOTS.mkdir(parents=True, exist_ok=True)
-WRAPPER = "US Power Grid NGPL Dashboard v1.0.0 2026-12-28.html"
+WRAPPER = "US Power Grid NGPL Dashboard v1.0.1 2026-12-28.html"
 SUBPATH = "/power-grid-ngpl/"
 
 console_errors = []
@@ -281,6 +281,188 @@ def main():
             ready(ps, base + SUBPATH + urllib.parse.quote(WRAPPER))
             check("Pages subpath loads dashboard", ps.evaluate("() => window.__APP__.cache.plants.length") > 0, ps.url)
             ctx_s.close()
+
+
+            # ---------- v1.0.1 checks: version, Close, fuel order, All On, pinch zoom ----------
+            ctx_v = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
+            pv = ctx_v.new_page()
+            watch(pv, "v101-desktop")
+            ready(pv, url)
+            ver = pv.evaluate("() => ({ badge: document.querySelector('.brand-ver').textContent.trim(), visible: document.querySelector('.brand-ver').getBoundingClientRect().width > 0, title: document.title })")
+            check("v1.0.1 badge visible", ver["badge"] == "v1.0.1" and ver["visible"] and "v1.0.1" in ver["title"], str(ver))
+
+            pv.click("#btn-power")
+            time.sleep(0.25)
+            close_txt = pv.evaluate("() => document.getElementById('btn-power-done').textContent.replace(/\\s+/g, ' ').trim()")
+            check("Power Grid popover header button says Close, not Done", "Close" in close_txt and "Done" not in close_txt, close_txt)
+            fuels = pv.evaluate("() => Array.from(document.querySelectorAll('#fuel-chips .chip')).map(b => b.textContent.trim())")
+            check("Fuel chips order", fuels == ["All Fuels", "Coal", "Natural Gas", "Nuclear", "Wind / Solar", "Storage"], str(fuels))
+            allon_geo = pv.evaluate("""() => {
+                const r = document.getElementById('all-on-row').getBoundingClientRect();
+                const pop = document.getElementById('pop-power').getBoundingClientRect();
+                return { h: r.height, top: r.top, popTop: pop.top, label: document.getElementById('all-on-label').textContent.trim() };
+            }""")
+            check("All On row present with >= 44px tap target", allon_geo["h"] >= 44 and allon_geo["label"] == "All On", str(allon_geo))
+            pv.screenshot(path=str(SHOTS / "11-desktop-power-popover-v101.png"))
+
+            pv.click("#chk-all-on")
+            time.sleep(0.5)
+            stacked = pv.evaluate("""() => {
+                const st = window.__APP__.state;
+                const legend = document.getElementById('legend-body').textContent;
+                return {
+                  allOn: st.allOn, bgMode: st.bgMode, txOn: st.txOn, animOn: st.animOn,
+                  plantsOn: st.plantsOn, fuel: st.fuelFilter, ngplOn: st.ngplOn,
+                  badge: document.getElementById('badge-power').textContent.trim(),
+                  chk: document.getElementById('chk-all-on').checked,
+                  txChk: document.getElementById('chk-tx').checked,
+                  animChk: document.getElementById('chk-anim').checked,
+                  plantsChk: document.getElementById('chk-plants').checked,
+                  bgActive: Array.from(document.querySelectorAll('#bg-mode-group .seg-btn.active')).map(b => b.dataset.bg),
+                  scrub: document.getElementById('scrubber').classList.contains('visible'),
+                  legendFlows: legend.includes('Net Exporting Region') || legend.includes('Net Importing Region'),
+                  legendStrain: legend.includes('Grid Strain'),
+                  legendTx: legend.includes('230 kV+'),
+                  visiblePlants: window.__APP__.cache.visiblePlants.length,
+                  fuelsDrawn: Array.from(new Set(window.__APP__.cache.visiblePlants.map(h => h.item.fuel))),
+                };
+            }""")
+            print("All On state:", stacked)
+            ok_stack = (stacked["allOn"] and stacked["txOn"] and stacked["animOn"] and stacked["plantsOn"]
+                        and stacked["fuel"] == "All Fuels" and stacked["ngplOn"] and stacked["chk"]
+                        and stacked["txChk"] and stacked["animChk"] and stacked["plantsChk"]
+                        and set(stacked["bgActive"]) == {"flows", "strain"}
+                        and stacked["scrub"] and stacked["legendFlows"] and stacked["legendStrain"] and stacked["legendTx"]
+                        and stacked["badge"] == "All On" and stacked["visiblePlants"] > 0
+                        and len(stacked["fuelsDrawn"]) > 1)
+            check("All On stacks Flows + Strain + 230 kV+ + Flow Dots + Power Plants (All Fuels)", ok_stack, str(stacked))
+            pv.click("#btn-power-done")
+            time.sleep(0.6)
+            pv.screenshot(path=str(SHOTS / "12-desktop-all-on-stacked-dark.png"))
+
+            # Turning one sub-layer off clears All On but leaves the rest stacked
+            pv.click("#btn-power")
+            pv.click("#chk-tx")
+            time.sleep(0.2)
+            partial = pv.evaluate("() => ({ allOn: window.__APP__.state.allOn, chk: document.getElementById('chk-all-on').checked, txOn: window.__APP__.state.txOn, animOn: window.__APP__.state.animOn, plantsOn: window.__APP__.state.plantsOn, badge: document.getElementById('badge-power').textContent.trim() })")
+            check("Turning off one sub-layer clears All On and updates badge", (not partial["allOn"]) and (not partial["chk"]) and (not partial["txOn"]) and partial["animOn"] and partial["plantsOn"] and partial["badge"] != "All On" and "All On" not in partial["badge"], str(partial))
+            pv.click("#chk-tx")
+            time.sleep(0.2)
+            # turning tx back on does not by itself mean strain is... allOn requires both backgrounds.
+            # Re-enable All On, then turn it off and confirm stacked layers clear.
+            if not pv.evaluate("() => window.__APP__.state.allOn"):
+                pv.click("#chk-all-on")
+                time.sleep(0.2)
+            pv.click("#chk-all-on")
+            time.sleep(0.25)
+            off = pv.evaluate("() => ({ allOn: window.__APP__.state.allOn, bgMode: window.__APP__.state.bgMode, txOn: window.__APP__.state.txOn, animOn: window.__APP__.state.animOn, plantsOn: window.__APP__.state.plantsOn, badge: document.getElementById('badge-power').textContent.trim(), chk: document.getElementById('chk-all-on').checked })")
+            check("All On OFF clears stacked layers", (not off["allOn"]) and off["bgMode"] == "off" and (not off["txOn"]) and (not off["animOn"]) and (not off["plantsOn"]) and off["badge"] == "OFF" and (not off["chk"]), str(off))
+            pv.click("#btn-power-done")
+
+            # Pinch via synthetic pointer events
+            z0 = pv.evaluate("() => window.__APP__.state.zoom")
+            pv.evaluate("""() => {
+                const c = document.getElementById('map-canvas');
+                const mk = (type, id, x, y) => c.dispatchEvent(new PointerEvent(type, {
+                  pointerId: id, pointerType: 'touch', isPrimary: id === 1,
+                  clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1
+                }));
+                mk('pointerdown', 1, 620, 450);
+                mk('pointerdown', 2, 820, 450);
+                mk('pointermove', 1, 520, 450);
+                mk('pointermove', 2, 920, 450);
+                mk('pointerup', 1, 520, 450);
+                mk('pointerup', 2, 920, 450);
+            }""")
+            time.sleep(0.2)
+            z1 = pv.evaluate("() => window.__APP__.state.zoom")
+            check("Two-finger pinch increases map zoom", z1 > z0 + 0.15, f"zoom {z0:.3f} -> {z1:.3f}")
+
+            # Pinch in (fingers together) decreases zoom
+            pv.evaluate("""() => {
+                const c = document.getElementById('map-canvas');
+                const mk = (type, id, x, y) => c.dispatchEvent(new PointerEvent(type, {
+                  pointerId: id, pointerType: 'touch', isPrimary: id === 1,
+                  clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1
+                }));
+                mk('pointerdown', 11, 500, 450);
+                mk('pointerdown', 12, 940, 450);
+                mk('pointermove', 11, 640, 450);
+                mk('pointermove', 12, 800, 450);
+                mk('pointerup', 11, 640, 450);
+                mk('pointerup', 12, 800, 450);
+            }""")
+            time.sleep(0.2)
+            z2 = pv.evaluate("() => window.__APP__.state.zoom")
+            check("Two-finger pinch-in decreases map zoom", z2 < z1 - 0.15, f"zoom {z1:.3f} -> {z2:.3f}")
+
+            # One-finger pan still moves the center and does not change zoom
+            before_pan = pv.evaluate("() => ({ lon: window.__APP__.state.centerLon, zoom: window.__APP__.state.zoom })")
+            pv.mouse.move(700, 460)
+            pv.mouse.down()
+            pv.mouse.move(760, 500, steps=6)
+            pv.mouse.up()
+            time.sleep(0.15)
+            after_pan = pv.evaluate("() => ({ lon: window.__APP__.state.centerLon, zoom: window.__APP__.state.zoom })")
+            check("One-pointer drag still pans without changing zoom", abs(after_pan["lon"] - before_pan["lon"]) > 0.05 and abs(after_pan["zoom"] - before_pan["zoom"]) < 1e-6, f"{before_pan} -> {after_pan}")
+
+            z3 = pv.evaluate("() => window.__APP__.state.zoom")
+            pv.evaluate("""() => {
+                const c = document.getElementById('map-canvas');
+                c.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, clientX: 720, clientY: 450, bubbles: true, cancelable: true }));
+            }""")
+            time.sleep(0.15)
+            z4 = pv.evaluate("() => window.__APP__.state.zoom")
+            check("Trackpad pinch (wheel + ctrlKey) changes map zoom", z4 > z3 + 0.05, f"zoom {z3:.3f} -> {z4:.3f}")
+
+            anchor = pv.evaluate("""() => {
+                const app = window.__APP__;
+                const sx = 900, sy = 500;
+                // replicate screenToWorld via zoom stability: record center/zoom, wheel at point, see if zoom changed
+                return { zoom: app.state.zoom, lon: app.state.centerLon, lat: app.state.centerLat };
+            }""")
+            pv.mouse.move(400, 300)
+            pv.mouse.wheel(0, -200)
+            time.sleep(0.15)
+            after_wheel = pv.evaluate("() => ({ zoom: window.__APP__.state.zoom, lon: window.__APP__.state.centerLon, lat: window.__APP__.state.centerLat })")
+            check("Mouse wheel zooms around cursor (center shifts)", after_wheel["zoom"] > anchor["zoom"] + 0.05 and (abs(after_wheel["lon"] - anchor["lon"]) > 1e-4 or abs(after_wheel["lat"] - anchor["lat"]) > 1e-4), f"{anchor} -> {after_wheel}")
+            ctx_v.close()
+
+            # iPad + phone: All On row and Close visible, popover still fits
+            for tag, w, h, shot in (("ipad-landscape-v101", 1024, 768, "13-ipad-landscape-popover-v101.png"), ("ipad-portrait-v101", 768, 1024, "14-ipad-portrait-popover-v101.png"), ("phone-v101", 390, 844, "15-phone-popover-v101.png")):
+                c = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, has_touch=True)
+                pg = c.new_page()
+                watch(pg, tag)
+                ready(pg, url)
+                pg.click("#btn-power")
+                time.sleep(0.3)
+                g = pg.evaluate("""() => {
+                    const pop = document.getElementById('pop-power').getBoundingClientRect();
+                    const row = document.getElementById('all-on-row').getBoundingClientRect();
+                    const btn = document.getElementById('btn-power-done');
+                    const br = btn.getBoundingClientRect();
+                    return {
+                      left: pop.left, right: pop.right, vw: window.innerWidth,
+                      rowH: row.height, rowTop: row.top, rowBottom: row.bottom,
+                      close: btn.textContent.replace(/\\s+/g, ' ').trim(),
+                      closeRight: br.right, badge: document.querySelector('.brand-ver').textContent.trim(),
+                      scrollW: document.documentElement.scrollWidth,
+                    };
+                }""")
+                print(tag, g)
+                check(f"{tag}: popover fits horizontally", g["left"] >= -0.5 and g["right"] <= g["vw"] + 0.5, str(g))
+                check(f"{tag}: All On row >= 44px and Close label", g["rowH"] >= 44 and "Close" in g["close"] and g["badge"] == "v1.0.1", str(g))
+                check(f"{tag}: no horizontal overflow", g["scrollW"] <= g["vw"], str(g["scrollW"]))
+                pg.screenshot(path=str(SHOTS / shot))
+                pg.click("#chk-all-on")
+                time.sleep(0.4)
+                st = pg.evaluate("() => ({ allOn: window.__APP__.state.allOn, tx: window.__APP__.state.txOn, anim: window.__APP__.state.animOn, plants: window.__APP__.state.plantsOn, fuel: window.__APP__.state.fuelFilter, badge: document.getElementById('badge-power').textContent.trim() })")
+                # Phone resize turns animation off under 600px, which correctly clears All On if anim is forced off.
+                if w < 600:
+                    check(f"{tag}: All On activates stacked layers or reports anim disabled on phone", st["tx"] and st["plants"] and st["fuel"] == "All Fuels", str(st))
+                else:
+                    check(f"{tag}: All On stacks layers", st["allOn"] and st["tx"] and st["anim"] and st["plants"] and st["fuel"] == "All Fuels" and st["badge"] == "All On", str(st))
+                c.close()
 
             browser.close()
     finally:

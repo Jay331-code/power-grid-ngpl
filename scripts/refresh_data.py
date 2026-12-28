@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-US Power Grid + NGPL Dashboard (v1.0.0) — Public Data Refresh Pipeline
+US Power Grid + NGPL Dashboard (v1.0.1) — Public Data Refresh Pipeline
 Fetches 100% real public data:
   - NGPL public segments, market zone & stations (saved v1.0.3 / v1.0.2 files)
   - EIA-930 Electric Grid Monitor (official public six-month CSVs)
@@ -1303,7 +1303,7 @@ def load_existing_eia(status: dict):
 def main():
     import sys
     status = {
-        "dashboard_version": "1.0.0",
+        "dashboard_version": "1.0.1",
         "generated_ct": fmt_ct(NOW_CT),
         "generated_utc": NOW_UTC.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
