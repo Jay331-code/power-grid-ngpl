@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-US Power Grid + NGPL Dashboard (v1.0.1) — Public Data Refresh Pipeline
+US Power Grid + NGPL Dashboard (v1.1.0) — Public Data Refresh Pipeline
 Fetches 100% real public data:
   - NGPL public segments, market zone & stations (saved v1.0.3 / v1.0.2 files)
   - EIA-930 Electric Grid Monitor (official public six-month CSVs)
@@ -53,8 +53,14 @@ def http_get(url: str, timeout: int = 60) -> bytes:
     except Exception:
         res = subprocess.run(
             ["curl", "-fsSL", "--max-time", str(timeout), "-A", UA, url],
-            capture_output=True, check=True
+            capture_output=True,
         )
+        if res.returncode != 0:
+            # Some public EIA file hosts reject browser-like user agents; retry with curl's default.
+            res = subprocess.run(
+                ["curl", "-fsSL", "--max-time", str(timeout), url],
+                capture_output=True, check=True
+            )
         return res.stdout
 
 
@@ -199,7 +205,7 @@ REGION_META = {
     "ISNE": {"name": "ISO-NE (New England)", "short": "ISO-NE", "centroid": [-71.5, 43.3], "states": ["Maine", "New Hampshire", "Vermont", "Massachusetts", "Rhode Island", "Connecticut"], "bas": ["ISNE"]},
     "SOCO": {"name": "Southern Co. (Southeast)", "short": "SOCO", "centroid": [-84.9, 32.8], "states": ["Georgia", "Alabama"], "bas": ["SOCO"]},
     "TVA":  {"name": "TVA (Tennessee Valley)", "short": "TVA", "centroid": [-86.0, 36.3], "states": ["Tennessee", "Kentucky"], "bas": ["TVA"]},
-    "FLA":  {"name": "Florida (FRCC)", "short": "Florida", "centroid": [-81.6, 28.0], "states": ["Florida"], "bas": ["FPL", "FPC", "TECO", "JEA", "FMPA", "GVL", "SEC", "TAL", "HST"]},
+    "FLA":  {"name": "Florida (FRCC)", "short": "Florida", "centroid": [-81.6, 28.0], "states": ["Florida"], "bas": ["FPL", "FPC", "TECO", "TEC", "JEA", "FMPA", "FMPP", "GVL", "SEC", "TAL", "HST"]},
     "CAR":  {"name": "Carolinas", "short": "Carolinas", "centroid": [-80.2, 34.8], "states": ["North Carolina", "South Carolina"], "bas": ["DUK", "CPLE", "CPLW", "SCEG", "SC", "YAD"]},
     "NW":   {"name": "Northwest", "short": "Northwest", "centroid": [-115.5, 44.5], "states": ["Washington", "Oregon", "Idaho", "Montana", "Wyoming", "Utah", "Nevada"], "bas": ["BPAT", "PACW", "PACE", "NWMT", "PSEI", "IPCO", "NEVP", "AVA", "GCPD", "DOPD", "CHPD", "TPWR", "SCL", "PGE", "WACM", "WAUW"]},
     "SW":   {"name": "Southwest", "short": "Southwest", "centroid": [-109.5, 35.2], "states": ["Arizona", "New Mexico", "Colorado"], "bas": ["AZPS", "SRP", "WALC", "PNM", "PSCO", "TEPC", "EPE", "DEAA", "GRMA", "HGMA", "IID", "LDWP"]},
@@ -224,6 +230,50 @@ def parse_eia_utc(s: str):
         except ValueError:
             continue
     return None
+
+
+
+def net_region_pair_flows(flows: dict) -> dict:
+    """Net signed metered flow for each unordered region pair.
+    EIA reports both directions with opposite signs, so equivalent observations are averaged
+    (never differenced, which would double-count). Returns {(a, b): mw} with a < b and mw > 0 meaning a exports to b.
+    """
+    obs = defaultdict(list)
+    for (a, b), mw in flows.items():
+        if a == b:
+            continue
+        pair = (a, b) if a < b else (b, a)
+        signed = mw if a == pair[0] else -mw
+        obs[pair].append(signed)
+    out = {}
+    for pair, vals in obs.items():
+        out[pair] = sum(vals) / len(vals)
+    return out
+
+
+def corridors_from_pair_flows(flows: dict, inferred: bool, source: str) -> list:
+    corridors = []
+    for (a, b), net_ab in net_region_pair_flows(flows).items():
+        if abs(net_ab) < 50:
+            continue
+        if net_ab > 0:
+            corridors.append({"from": a, "to": b, "mw": round(net_ab), "inferred": inferred, "source": source})
+        else:
+            corridors.append({"from": b, "to": a, "mw": round(-net_ab), "inferred": inferred, "source": source})
+    corridors.sort(key=lambda x: x["mw"], reverse=True)
+    return corridors[:24]
+
+
+def neighbor_lists_from_pair_flows(flows: dict) -> dict:
+    nbrs = defaultdict(list)
+    for (a, b), net_ab in net_region_pair_flows(flows).items():
+        if abs(net_ab) < 10:
+            continue
+        nbrs[a].append({"neighbor": b, "name": REGION_META[b]["short"], "mw": round(net_ab)})
+        nbrs[b].append({"neighbor": a, "name": REGION_META[a]["short"], "mw": round(-net_ab)})
+    for r in nbrs:
+        nbrs[r].sort(key=lambda x: abs(x["mw"]), reverse=True)
+    return nbrs
 
 
 def step_eia930_bulk(status: dict):
@@ -363,11 +413,7 @@ def step_eia930_bulk(status: dict):
             }
             ftot = sum(fuel_vals.values())
             fuel_pct = {k: round((v / ftot * 100.0), 1) if ftot > 0 else 0.0 for k, v in fuel_vals.items()}
-            nbrs = []
-            for (a, b), mw in flows_by_ts[t].items():
-                if a == r and abs(mw) >= 10:
-                    nbrs.append({"neighbor": b, "name": REGION_META[b]["short"], "mw": round(mw)})
-            nbrs.sort(key=lambda x: abs(x["mw"]), reverse=True)
+            nbrs = list(neighbor_lists_from_pair_flows(flows_by_ts[t]).get(r, []))
             reg_snap[r] = {
                 "demand_mw": dem,
                 "forecast_mw": fc if fc > 0 else None,
@@ -384,21 +430,7 @@ def step_eia930_bulk(status: dict):
                 "top_neighbors": nbrs[:3],
             }
 
-        corridors = []
-        seen_pairs = set()
-        for (a, b), mw in flows_by_ts[t].items():
-            pair = tuple(sorted((a, b)))
-            if pair in seen_pairs:
-                continue
-            seen_pairs.add(pair)
-            net_ab = flows_by_ts[t].get((a, b), 0.0)
-            if abs(net_ab) < 50:
-                continue
-            if net_ab > 0:
-                corridors.append({"from": a, "to": b, "mw": round(net_ab)})
-            else:
-                corridors.append({"from": b, "to": a, "mw": round(-net_ab)})
-        corridors.sort(key=lambda x: x["mw"], reverse=True)
+        corridors = corridors_from_pair_flows(flows_by_ts[t], False, "EIA-930 bulk interchange CSV")
 
         frames.append({
             "ts_utc": t,
@@ -1140,11 +1172,7 @@ def _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc, 
             }
             ftot = sum(fuel_vals.values())
             fuel_pct = {k: round((v / ftot * 100.0), 1) if ftot > 0 else 0.0 for k, v in fuel_vals.items()}
-            nbrs = []
-            for (a, b), mw in flows_by_ts[t].items():
-                if a == r and abs(mw) >= 10:
-                    nbrs.append({"neighbor": b, "name": REGION_META[b]["short"], "mw": round(mw)})
-            nbrs.sort(key=lambda x: abs(x["mw"]), reverse=True)
+            nbrs = list(neighbor_lists_from_pair_flows(flows_by_ts[t]).get(r, []))
             reg_snap[r] = {
                 "demand_mw": dem,
                 "forecast_mw": fc if fc > 0 else None,
@@ -1160,21 +1188,8 @@ def _assemble_eia930(status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc, 
                 "fuel_mix_pct": fuel_pct,
                 "top_neighbors": nbrs[:3],
             }
-        corridors = []
-        seen_pairs = set()
-        for (a, b), mw in flows_by_ts[t].items():
-            pair = tuple(sorted((a, b)))
-            if pair in seen_pairs:
-                continue
-            seen_pairs.add(pair)
-            net_ab = flows_by_ts[t].get((a, b), 0.0)
-            if abs(net_ab) < 50:
-                continue
-            if net_ab > 0:
-                corridors.append({"from": a, "to": b, "mw": round(net_ab)})
-            else:
-                corridors.append({"from": b, "to": a, "mw": round(-net_ab)})
-        corridors.sort(key=lambda x: x["mw"], reverse=True)
+        corridor_source = "EIA-930 API v2 interchange-data" if "API v2" in source_label else "EIA-930 interchange"
+        corridors = corridors_from_pair_flows(flows_by_ts[t], False, corridor_source)
         frames.append({
             "ts_utc": t,
             "ts_ct": fmt_ct(dt),
@@ -1300,10 +1315,60 @@ def load_existing_eia(status: dict):
     print(f"[EIA-930] Using live-fetched eia930.json ({len(d['frames'])} hrs, latest demand {d['demand_timestamp_ct']}, flows {d['flows_timestamp_ct']}, lagged={d['lagged']}).")
 
 
+
+def annotate_default_frame() -> dict:
+    """Pick the latest frame with broad regional interchange reporting and real corridors."""
+    p = DATA_DIR / "eia930.json"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    frames = d.get("frames") or []
+    if not frames:
+        raise RuntimeError("eia930.json has no frames")
+
+    def reporting(f):
+        return sum(1 for rd in (f.get("regions") or {}).values() if rd.get("net_interchange_mw") not in (None, 0))
+
+    def real_corridors(f):
+        cors = f.get("corridors") or []
+        return [c for c in cors if not c.get("inferred")]
+
+    counts = [reporting(f) for f in frames]
+    real_counts = sorted(len(real_corridors(f)) for f in frames if real_corridors(f))
+    median_real = real_counts[len(real_counts) // 2] if real_counts else 0
+    # A trailing hour can contain only a few late-reporting ties; require a broadly reported corridor set.
+    min_corridors = max(6, int(round(median_real * 0.5))) if median_real else 1
+    real_ok = [i for i, f in enumerate(frames) if counts[i] >= 10 and len(real_corridors(f)) >= min_corridors]
+    any_ok = [i for i, f in enumerate(frames) if counts[i] >= 10 and len(f.get("corridors") or []) > 0]
+    if real_ok:
+        idx = real_ok[-1]
+        basis = "latest hour with at least 10 of 13 regions reporting non-zero net interchange and a broadly reported set of metered corridors"
+    elif any_ok:
+        idx = any_ok[-1]
+        basis = "latest hour with at least 10 of 13 regions reporting non-zero net interchange and corridors"
+    else:
+        mx = max(counts) if counts else 0
+        idx = max(i for i, c in enumerate(counts) if c == mx)
+        basis = "latest hour with the maximum count of regions reporting non-zero net interchange"
+    fr = frames[idx]
+    n_cor = len(fr.get("corridors") or [])
+    n_real = len(real_corridors(fr))
+    d["default_frame_index"] = idx
+    d["default_frame_reporting_regions"] = f"{counts[idx]}/13"
+    d["default_frame_corridors"] = n_cor
+    d["default_frame_real_corridors"] = n_real
+    d["default_frame_timestamp_ct"] = fr.get("ts_ct")
+    d["default_frame_note"] = (
+        f"Default replay frame {idx} ({fr.get('ts_ct')}) is the {basis}: "
+        f"{counts[idx]}/13 regions reporting, {n_cor} corridors ({n_real} metered)."
+    )
+    atomic_write_text(p, json.dumps(d, separators=(",", ":")))
+    print(f"[EIA-930] default_frame_index={idx} {fr.get('ts_ct')} reporting={counts[idx]}/13 corridors={n_cor} real={n_real}")
+    return d
+
+
 def main():
     import sys
     status = {
-        "dashboard_version": "1.0.1",
+        "dashboard_version": "1.1.0",
         "generated_ct": fmt_ct(NOW_CT),
         "generated_utc": NOW_UTC.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
@@ -1323,6 +1388,17 @@ def main():
     step_transmission(status)
     step_data_centers(status, seg_points)
 
+    try:
+        dflt = annotate_default_frame()
+        if "eia930" in status:
+            status["eia930"]["default_frame_index"] = dflt.get("default_frame_index")
+            status["eia930"]["default_frame_reporting_regions"] = dflt.get("default_frame_reporting_regions")
+            status["eia930"]["default_frame_corridors"] = dflt.get("default_frame_corridors")
+            status["eia930"]["default_frame_real_corridors"] = dflt.get("default_frame_real_corridors")
+            status["eia930"]["default_frame_timestamp_ct"] = dflt.get("default_frame_timestamp_ct")
+            status["eia930"]["default_frame_note"] = dflt.get("default_frame_note")
+    except Exception as e:
+        print(f"[EIA-930] default frame annotation failed ({e})")
     atomic_write_text(DATA_DIR / "refresh-status.json", json.dumps(status, indent=2))
     print(f"[DONE] All public data refreshed at {status['generated_ct']}.")
 

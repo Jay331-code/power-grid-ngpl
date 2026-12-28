@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "verify-shots"
 SHOTS.mkdir(parents=True, exist_ok=True)
-WRAPPER = "US Power Grid NGPL Dashboard v1.0.1 2026-12-28.html"
+WRAPPER = "US Power Grid NGPL Dashboard v1.1.0 2026-12-28.html"
 SUBPATH = "/power-grid-ngpl/"
 
 console_errors = []
@@ -289,7 +289,7 @@ def main():
             watch(pv, "v101-desktop")
             ready(pv, url)
             ver = pv.evaluate("() => ({ badge: document.querySelector('.brand-ver').textContent.trim(), visible: document.querySelector('.brand-ver').getBoundingClientRect().width > 0, title: document.title })")
-            check("v1.0.1 badge visible", ver["badge"] == "v1.0.1" and ver["visible"] and "v1.0.1" in ver["title"], str(ver))
+            check("v1.1.0 badge visible", ver["badge"] == "v1.1.0" and ver["visible"] and "v1.1.0" in ver["title"], str(ver))
 
             pv.click("#btn-power")
             time.sleep(0.25)
@@ -451,7 +451,7 @@ def main():
                 }""")
                 print(tag, g)
                 check(f"{tag}: popover fits horizontally", g["left"] >= -0.5 and g["right"] <= g["vw"] + 0.5, str(g))
-                check(f"{tag}: All On row >= 44px and Close label", g["rowH"] >= 44 and "Close" in g["close"] and g["badge"] == "v1.0.1", str(g))
+                check(f"{tag}: All On row >= 44px and Close label", g["rowH"] >= 44 and "Close" in g["close"] and g["badge"] == "v1.1.0", str(g))
                 check(f"{tag}: no horizontal overflow", g["scrollW"] <= g["vw"], str(g["scrollW"]))
                 pg.screenshot(path=str(SHOTS / shot))
                 pg.click("#chk-all-on")

@@ -1,5 +1,5 @@
 {
-  "run_timestamp_ct": "2026-12-28 12:18 PM CT",
+  "run_timestamp_ct": "2026-12-28 02:12 PM CT",
   "fractracker_last_edit_ct": "2026-12-28 02:03 AM CT",
   "fractracker_staleness_days": 0,
   "fractracker_license_note": "FracTracker primary records are for Jay's personal non-commercial use only; cross-checked nightly against CC BY 4.0 open datasets.",
@@ -26,7 +26,7 @@
       "license": "CC BY 4.0"
     },
     "zenodo_25202602": {
-      "status": "skipped: Command '['curl', '-fsSL', '--max-time', '15', '-A', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'https://zenodo.org/api/records/25202602']' returned non-zero exit status 22."
+      "status": "skipped: Command '['curl', '-fsSL', '--max-time', '15', 'https://zenodo.org/api/records/25202602']' returned non-zero exit status 22."
     }
   },
   "sample_discrepancies": [

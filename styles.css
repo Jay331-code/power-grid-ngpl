@@ -510,3 +510,14 @@ body.light .drawer-backdrop { background: rgba(15, 23, 42, 0.20); }
   #pop-power .chip { padding-top: 5px; padding-bottom: 5px; }
   #pop-power .freshness-box { padding: 4px 8px; gap: 2px; }
 }
+
+.scrub-default-note {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--text-muted, #94A3B8);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.scrub-default-note[hidden] { display: none; }

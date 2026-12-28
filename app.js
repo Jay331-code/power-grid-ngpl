@@ -56,6 +56,9 @@
     ngplStations: [],
     ngplStorage: [],
     txLines: [],
+    corridorWires: {},
+    corridorWireCount: 0,
+    corridorWirePairs: 0,
     plants: [],
     dcs: [],
     visiblePlants: [],
@@ -147,6 +150,194 @@
     state.centerLon = Math.max(-135, Math.min(-60, lonX * 360 - 180));
     const latRad = 2 * Math.atan(Math.exp((0.5 - latY) * 2 * Math.PI)) - Math.PI / 2;
     state.centerLat = Math.max(20, Math.min(54, (latRad * 180) / Math.PI));
+  }
+
+
+  function pairKey(a, b) { return a < b ? a + "|" + b : b + "|" + a; }
+
+  function pointInLonLatRing(lon, lat, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1];
+      const xj = ring[j][0], yj = ring[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function buildStateIndex(statesGeo) {
+    const out = [];
+    for (const f of statesGeo.features) {
+      const name = (f.properties && f.properties.name) || "";
+      if (name === "Alaska" || name === "Hawaii" || name === "Puerto Rico") continue;
+      const g = f.geometry;
+      const rings = [];
+      if (g.type === "Polygon") rings.push(g.coordinates[0]);
+      else if (g.type === "MultiPolygon") {
+        for (const poly of g.coordinates) rings.push(poly[0]);
+      }
+      for (const ring of rings) {
+        let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+        for (const pt of ring) {
+          if (pt[0] < minLon) minLon = pt[0];
+          if (pt[0] > maxLon) maxLon = pt[0];
+          if (pt[1] < minLat) minLat = pt[1];
+          if (pt[1] > maxLat) maxLat = pt[1];
+        }
+        out.push({ name, ring, minLon, maxLon, minLat, maxLat });
+      }
+    }
+    return out;
+  }
+
+  function regionAt(lon, lat, stateIndex, stateToRegion) {
+    for (const st of stateIndex) {
+      if (lon < st.minLon || lon > st.maxLon || lat < st.minLat || lat > st.maxLat) continue;
+      if (pointInLonLatRing(lon, lat, st.ring)) return stateToRegion[st.name] || null;
+    }
+    return null;
+  }
+
+  function lineLengthDeg(coords) {
+    let len = 0;
+    for (let i = 1; i < coords.length; i++) {
+      const dx = coords[i][0] - coords[i - 1][0];
+      const dy = coords[i][1] - coords[i - 1][1];
+      len += Math.sqrt(dx * dx + dy * dy);
+    }
+    return len;
+  }
+
+
+  function clipToCorridorBand(coords, regs, a, b) {
+    // Keep the real line geometry in a band around the A/B transition.
+    let cross = -1;
+    for (let i = 0; i < regs.length - 1; i++) {
+      const r1 = regs[i], r2 = regs[i + 1];
+      if (r1 && r2 && r1 !== r2 && ((r1 === a && r2 === b) || (r1 === b && r2 === a))) {
+        cross = i;
+        break;
+      }
+    }
+    if (cross < 0) return coords;
+    const band = 1.35;
+    const cx = (coords[cross][0] + coords[cross + 1][0]) / 2;
+    const cy = (coords[cross][1] + coords[cross + 1][1]) / 2;
+    let lo = cross, hi = cross + 1;
+    while (lo > 0) {
+      const dx = coords[lo - 1][0] - cx, dy = coords[lo - 1][1] - cy;
+      if (Math.sqrt(dx * dx + dy * dy) > band) break;
+      lo--;
+    }
+    while (hi < coords.length - 1) {
+      const dx = coords[hi + 1][0] - cx, dy = coords[hi + 1][1] - cy;
+      if (Math.sqrt(dx * dx + dy * dy) > band) break;
+      hi++;
+    }
+    const clipped = coords.slice(lo, hi + 1);
+    return clipped.length >= 2 ? clipped : coords;
+  }
+
+  function orientCoords(coords, regs, startRegion) {
+    const first = regs.find(r => r);
+    const last = [...regs].reverse().find(r => r);
+    if (first && last && first !== last && first !== startRegion && last === startRegion) {
+      return coords.slice().reverse();
+    }
+    if (first && first !== startRegion && last === startRegion) return coords.slice().reverse();
+    return coords;
+  }
+
+  function buildCorridorWires(txGeo, statesGeo, stateToRegion) {
+    const stateIndex = buildStateIndex(statesGeo);
+    const buckets = {};
+    const consider = function(coords, voltage) {
+      if (!coords || coords.length < 2) return;
+      const regs = coords.map(pt => regionAt(pt[0], pt[1], stateIndex, stateToRegion));
+      const seq = [];
+      for (const r of regs) {
+        if (!r) continue;
+        if (!seq.length || seq[seq.length - 1] !== r) seq.push(r);
+      }
+      for (let i = 0; i < seq.length - 1; i++) {
+        const a = seq[i], b = seq[i + 1];
+        if (!a || !b || a === b) continue;
+        const key = pairKey(a, b);
+        const startRegion = a < b ? a : b;
+        const clipped = clipToCorridorBand(coords, regs, a, b);
+        const clippedRegs = clipped.map(pt => regionAt(pt[0], pt[1], stateIndex, stateToRegion));
+        const oriented = orientCoords(clipped, clippedRegs, startRegion);
+        const len = lineLengthDeg(clipped);
+        if (!buckets[key]) buckets[key] = [];
+        buckets[key].push({ v: voltage || 230, len, startRegion, coords: oriented });
+      }
+    };
+    for (const f of txGeo.features) {
+      const g = f.geometry;
+      const v = (f.properties && f.properties.v) || 230;
+      if (g.type === "LineString") consider(g.coordinates, v);
+      else if (g.type === "MultiLineString") g.coordinates.forEach(c => consider(c, v));
+    }
+    const wires = {};
+    let total = 0;
+    for (const key of Object.keys(buckets)) {
+      const seen = new Set();
+      const uniq = [];
+      for (const item of buckets[key]) {
+        const a = item.coords[0], b = item.coords[item.coords.length - 1];
+        const sig = [a[0].toFixed(3), a[1].toFixed(3), b[0].toFixed(3), b[1].toFixed(3), item.v].join(",");
+        const sigR = [b[0].toFixed(3), b[1].toFixed(3), a[0].toFixed(3), a[1].toFixed(3), item.v].join(",");
+        if (seen.has(sig) || seen.has(sigR)) continue;
+        seen.add(sig);
+        uniq.push(item);
+      }
+      uniq.sort((x, y) => (y.v - x.v) || (y.len - x.len));
+      const picked = uniq.slice(0, 5);
+      wires[key] = picked.map(item => ({
+        v: item.v,
+        startRegion: item.startRegion,
+        path: projectRing(item.coords),
+      }));
+      total += wires[key].length;
+    }
+    return { wires, total, pairs: Object.keys(wires).length };
+  }
+
+
+  function reversePath(path) {
+    const out = new Float64Array(path.length);
+    const n = path.length / 2;
+    for (let i = 0; i < n; i++) {
+      out[i * 2] = path[(n - 1 - i) * 2];
+      out[i * 2 + 1] = path[(n - 1 - i) * 2 + 1];
+    }
+    return out;
+  }
+
+  function pointAlongPath(path, t) {
+    const n = path.length / 2;
+    if (n < 2) return [path[0], path[1]];
+    const segLens = [];
+    let total = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const dx = path[(i + 1) * 2] - path[i * 2];
+      const dy = path[(i + 1) * 2 + 1] - path[i * 2 + 1];
+      const len = Math.sqrt(dx * dx + dy * dy);
+      segLens.push(len);
+      total += len;
+    }
+    if (total <= 0) return [path[0], path[1]];
+    let dist = ((t % 1) + 1) % 1 * total;
+    for (let i = 0; i < segLens.length; i++) {
+      if (dist <= segLens[i] || i === segLens.length - 1) {
+        const u = segLens[i] > 0 ? dist / segLens[i] : 0;
+        const x = path[i * 2] + (path[(i + 1) * 2] - path[i * 2]) * u;
+        const y = path[i * 2 + 1] + (path[(i + 1) * 2 + 1] - path[i * 2 + 1]) * u;
+        return [x, y];
+      }
+      dist -= segLens[i];
+    }
+    return [path[path.length - 2], path[path.length - 1]];
   }
 
   function currentFrame() {
@@ -246,9 +437,16 @@
       cache.dcs.push(Object.assign({}, f.properties, { lon, lat, mx: lonToX(lon), my: latToY(lat) }));
     }
 
-    state.frameIdx = Math.max(0, eia.frames.length - 1);
+    const built = buildCorridorWires(tx, states, eia.state_to_region || {});
+    cache.corridorWires = built.wires;
+    cache.corridorWireCount = built.total;
+    cache.corridorWirePairs = built.pairs;
+
+    const dfi = eia.default_frame_index;
+    const lastIdx = Math.max(0, eia.frames.length - 1);
+    state.frameIdx = (Number.isInteger(dfi) && dfi >= 0 && dfi <= lastIdx) ? dfi : lastIdx;
     const range = document.getElementById("scrub-range");
-    range.max = String(state.frameIdx);
+    range.max = String(lastIdx);
     range.value = String(state.frameIdx);
 
     document.getElementById("ts-demand").textContent = eia.demand_timestamp_ct;
@@ -283,6 +481,14 @@
     const gasNear = data.refreshStatus && data.refreshStatus.power_plants ? data.refreshStatus.power_plants.gas_plants_near_ngpl_25mi : null;
     document.getElementById("kpi-gas-near").textContent = fmtNum(gasNear);
     document.getElementById("scrub-ts").textContent = f.ts_short_ct;
+    const note = document.getElementById("scrub-default-note");
+    if (note && data.eia) {
+      const dfi = data.eia.default_frame_index;
+      const onDefault = Number.isInteger(dfi) && state.frameIdx === dfi && dfi !== data.eia.frames.length - 1;
+      note.hidden = !onDefault;
+      note.textContent = onDefault ? "Latest complete reporting hour" : "";
+      note.title = data.eia.default_frame_note || "";
+    }
   }
 
   function updatePills() {
@@ -508,32 +714,81 @@
     }
 
     if (flowsShown() && frame && frame.corridors.length) {
+      const drawDots = [];
       for (const cor of frame.corridors) {
-        const mA = data.eia.regions_meta[cor.from];
-        const mB = data.eia.regions_meta[cor.to];
-        if (!mA || !mB) continue;
-        const p1 = worldToScreen(lonToX(mA.centroid[0]), latToY(mA.centroid[1]));
-        const p2 = worldToScreen(lonToX(mB.centroid[0]), latToY(mB.centroid[1]));
-        ctx.beginPath();
-        ctx.moveTo(p1[0], p1[1]);
-        ctx.lineTo(p2[0], p2[1]);
-        ctx.strokeStyle = isLight ? "rgba(2, 132, 199, 0.34)" : "rgba(226, 232, 240, 0.24)";
-        ctx.lineWidth = Math.min(3.5, 1.2 + cor.mw / 2500);
-        ctx.setLineDash([4, 5]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        if (state.animOn) {
-          ctx.fillStyle = isLight ? "rgba(15, 23, 42, 0.65)" : "rgba(226, 232, 240, 0.72)";
-          for (let d = 0; d < 3; d++) {
-            const t = (state.animPhase + d / 3) % 1;
-            const px = p1[0] + (p2[0] - p1[0]) * t;
-            const py = p1[1] + (p2[1] - p1[1]) * t;
+        const key = pairKey(cor.from, cor.to);
+        const wires = cache.corridorWires[key] || [];
+        const mag = Math.max(0, cor.mw || 0);
+        const speed = 0.55 + Math.min(1.6, mag / 2800);
+        const dotsPer = mag >= 2000 ? 4 : (mag >= 800 ? 3 : 2);
+        if (wires.length) {
+          for (const wire of wires) {
+            const path = wire.startRegion === cor.from ? wire.path : reversePath(wire.path);
             ctx.beginPath();
-            ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-            ctx.fill();
+            for (let i = 0; i < path.length; i += 2) {
+              const sx = path[i] * sc - cx + viewW * 0.5;
+              const sy = path[i + 1] * sc - cy + viewH * 0.5;
+              if (i === 0) ctx.moveTo(sx, sy);
+              else ctx.lineTo(sx, sy);
+            }
+            ctx.strokeStyle = isLight ? "rgba(2, 132, 199, 0.55)" : "rgba(56, 189, 248, 0.42)";
+            ctx.lineWidth = wire.v >= 500 ? 2.4 : (wire.v >= 345 ? 2.0 : 1.6);
+            ctx.lineCap = "round";
+            ctx.stroke();
+            if (state.animOn) {
+              for (let d = 0; d < dotsPer; d++) {
+                const t = (state.animPhase * speed + d / dotsPer) % 1;
+                const pt = pointAlongPath(path, t);
+                drawDots.push([pt[0] * sc - cx + viewW * 0.5, pt[1] * sc - cy + viewH * 0.5, mag]);
+              }
+            }
+          }
+        } else {
+          const mA = data.eia.regions_meta[cor.from];
+          const mB = data.eia.regions_meta[cor.to];
+          if (!mA || !mB) continue;
+          const p1 = worldToScreen(lonToX(mA.centroid[0]), latToY(mA.centroid[1]));
+          const p2 = worldToScreen(lonToX(mB.centroid[0]), latToY(mB.centroid[1]));
+          const mx = (p1[0] + p2[0]) / 2;
+          const my = (p1[1] + p2[1]) / 2;
+          const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+          const cxp = mx - dy * 0.18;
+          const cyp = my + dx * 0.18;
+          ctx.beginPath();
+          ctx.moveTo(p1[0], p1[1]);
+          ctx.quadraticCurveTo(cxp, cyp, p2[0], p2[1]);
+          ctx.strokeStyle = isLight ? "rgba(2, 132, 199, 0.40)" : "rgba(125, 211, 252, 0.38)";
+          ctx.lineWidth = Math.min(2.6, 1.3 + mag / 3000);
+          ctx.stroke();
+          if (state.animOn) {
+            for (let d = 0; d < dotsPer; d++) {
+              const t = (state.animPhase * speed + d / dotsPer) % 1;
+              const u = 1 - t;
+              const px = u * u * p1[0] + 2 * u * t * cxp + t * t * p2[0];
+              const py = u * u * p1[1] + 2 * u * t * cyp + t * t * p2[1];
+              drawDots.push([px, py, mag]);
+            }
           }
         }
+      }
+      if (drawDots.length) {
+        ctx.save();
+        for (const dot of drawDots) {
+          const r = Math.min(4.8, 3.5 + dot[2] / 6000);
+          ctx.beginPath();
+          ctx.arc(dot[0], dot[1], r + 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = isLight ? "rgba(2, 132, 199, 0.28)" : "rgba(56, 189, 248, 0.34)";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(dot[0], dot[1], r, 0, Math.PI * 2);
+          ctx.fillStyle = "#38bdf8";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(dot[0], dot[1], Math.max(1.6, r * 0.48), 0, Math.PI * 2);
+          ctx.fillStyle = "#e0f2fe";
+          ctx.fill();
+        }
+        ctx.restore();
       }
     }
 
@@ -1361,6 +1616,8 @@
     btn.onclick = function() {
       state.allOn = false;
       state.bgMode = btn.dataset.bg;
+      const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (btn.dataset.bg === "flows" && !reducedMotion && viewW >= 600) state.animOn = true;
       updatePills();
       updateLegend();
       render();
@@ -1484,6 +1741,31 @@
 
   window.__APP__ = {
     state, cache, data,
+    flowStats: function() {
+      const fr = currentFrame();
+      const cors = (fr && fr.corridors) || [];
+      let matched = 0, activeWires = 0, fallback = 0;
+      const pairs = [];
+      for (const cor of cors) {
+        const wires = cache.corridorWires[pairKey(cor.from, cor.to)] || [];
+        if (wires.length) { matched += 1; activeWires += wires.length; }
+        else fallback += 1;
+        pairs.push({ from: cor.from, to: cor.to, mw: cor.mw, wires: wires.length, inferred: !!cor.inferred });
+      }
+      return {
+        frameIdx: state.frameIdx,
+        defaultFrameIndex: data.eia ? data.eia.default_frame_index : null,
+        corridors: cors.length,
+        matchedCorridors: matched,
+        fallbackCorridors: fallback,
+        activeWireSegments: activeWires,
+        precomputedWireSegments: cache.corridorWireCount,
+        precomputedPairs: cache.corridorWirePairs,
+        animOn: state.animOn,
+        animPhase: state.animPhase,
+        pairs,
+      };
+    },
     openDrawer, closeDrawer, jumpToNgplSegment,
     updatePills, updateLegend, updateKPIs, render,
   };
