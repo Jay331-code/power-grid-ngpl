@@ -1,0 +1,204 @@
+{
+  "run_timestamp_ct": "2026-12-28 12:18 PM CT",
+  "fractracker_last_edit_ct": "2026-12-28 02:03 AM CT",
+  "fractracker_staleness_days": 0,
+  "fractracker_license_note": "FracTracker primary records are for Jay's personal non-commercial use only; cross-checked nightly against CC BY 4.0 open datasets.",
+  "summary": {
+    "total_us_records": 1754,
+    "fractracker_primary": 1754,
+    "verified_by_open_data": 2,
+    "mismatch_flagged": 2,
+    "matched_mw_unlisted": 215,
+    "ft_only_unmatched": 1535,
+    "near_ngpl_25mi": 115,
+    "open_dataset_us_records_checked": 504,
+    "open_sites_not_in_fractracker": 335
+  },
+  "open_sources": {
+    "kiankyars_datacenter_atlas": {
+      "status": "ok",
+      "us_sites": 425,
+      "license": "CC BY 4.0 / MIT"
+    },
+    "epoch_ai": {
+      "status": "ok",
+      "us_sites": 79,
+      "license": "CC BY 4.0"
+    },
+    "zenodo_25202602": {
+      "status": "skipped: Command '['curl', '-fsSL', '--max-time', '15', '-A', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'https://zenodo.org/api/records/25202602']' returned non-zero exit status 22."
+    }
+  },
+  "sample_discrepancies": [
+    {
+      "name": "Amazon Ridgeland",
+      "state": "MS",
+      "fractracker_mw": 1000.0,
+      "open_mw": 228.0,
+      "open_source": "Epoch AI",
+      "open_name": "Amazon Ridgeland",
+      "reason": "MW variance >25%"
+    },
+    {
+      "name": "CoreSite DE3 Data Center",
+      "state": "CO",
+      "fractracker_mw": 75.0,
+      "open_mw": 18.0,
+      "open_source": "kiankyars/datacenter-atlas",
+      "open_name": "CoreSite DE3 Race Street Campus",
+      "reason": "MW variance >25%"
+    }
+  ],
+  "sample_open_only_sites": [
+    {
+      "name": "Stargate Milam County (SB Energy campus)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "TierPoint Sioux Falls - East (SFE) Data Center, 700 East 54th Street North",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "NTT Sacramento Data Centers, 1200 Striker Avenue (CA1 and CA2), Sacramento, California",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Equinix SE3, 2020 Fifth Avenue, Seattle",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "AWS Fayette County data center site",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Proposed"
+    },
+    {
+      "name": "TierPoint Charlotte - Center Park (CL4) Data Center, 1805 Center Park Drive, Charlotte",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Novva Colorado Springs Data Center Campus (650 Sybilla Lane)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Pennsylvania Digital I (PAX-1), Middlesex Township",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "Equinix MI1 Miami (50 NE 9th Street)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "AWS Clinton data center (former Delphi plant)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Page, Arizona data center site (Huntley LLC)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Proposed"
+    },
+    {
+      "name": "Borden Data Center, 11484 US Highway 180, Gail (Borden County)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Proposed"
+    },
+    {
+      "name": "NTT Global Data Centers Chicago Campus, Hamilton Lakes, Pierce Road, Itasca (DuPage County)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "Equinix NY1, 165 Halsey St, Newark, New Jersey",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Fermi America Project Matador campus",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "CyrusOne Bosque County data center campus (Thad Hill)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "Amazon and STACK campus at Resilient Technology Park, Shreveport",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Proposed"
+    },
+    {
+      "name": "TeraWulf Muskie Data Campus",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Proposed"
+    },
+    {
+      "name": "Microsoft Hebron Datacenter",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "site_preparation"
+    },
+    {
+      "name": "IREN Sweetwater 1 campus, FM 611, Fisher County (north of Sweetwater)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Under Construction"
+    },
+    {
+      "name": "365 Data Centers Commack CNY",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "365 Data Centers Chicago CH6",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "DataBank DEN3 Downtown Denver Data Center (1500 Champa Street)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Equinix DA9 Dallas (2222 East Grauwyler Road, Irving)",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    },
+    {
+      "name": "Equinix SE2, Westin Building, 2001 Sixth Avenue, Seattle",
+      "source": "kiankyars/datacenter-atlas",
+      "mw": null,
+      "status": "Operating"
+    }
+  ]
+}

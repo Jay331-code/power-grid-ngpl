@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>US Power Grid + NGPL · v1.0.0</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23FACC15'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="map-canvas" aria-label="US Power Grid and NGPL interactive map"></canvas>
+
+  <!-- Top HUD -->
+  <header class="hud-top">
+    <div class="hud-row">
+      <div class="brand-pill">
+        <span class="brand-dot"></span>
+        <span class="brand-title">US Power Grid + NGPL</span>
+        <span class="brand-ver mono">v1.0.0</span>
+      </div>
+
+      <div class="kpi-strip" id="kpi-strip">
+        <div class="kpi-pill">
+          <span class="micro-label">US Demand</span>
+          <span class="kpi-val mono" id="kpi-demand">-- GW</span>
+        </div>
+        <div class="kpi-pill">
+          <span class="micro-label" title="Gross interchange: half the sum of absolute regional net interchange (EIA-930)">Gross Interchange</span>
+          <span class="kpi-val mono" id="kpi-interchange">-- GW</span>
+        </div>
+        <div class="kpi-pill">
+          <span class="micro-label">Regions Under Strain</span>
+          <span class="kpi-val mono warn" id="kpi-strain">-- / 13</span>
+        </div>
+        <div class="kpi-pill">
+          <span class="micro-label">Gas Plants &le; 25 mi</span>
+          <span class="kpi-val mono gas" id="kpi-gas-near">--</span>
+        </div>
+      </div>
+
+      <div class="hud-spacer"></div>
+
+      <button class="btn-pill" id="btn-theme" type="button" title="Toggle Dark / Light theme">
+        <span id="theme-icon">&#9788;</span>
+        <span id="theme-label">Light</span>
+      </button>
+    </div>
+
+    <div class="hud-row">
+      <button class="btn-pill ngpl-active" id="btn-ngpl" type="button">
+        <span class="pill-dot" style="background: var(--ngpl-gold);"></span>
+        <span>NGPL Footprint</span>
+        <span class="pill-badge mono" id="badge-ngpl">ON</span>
+      </button>
+
+      <!-- Power Grid Popover Trigger -->
+      <div class="popover-wrap">
+        <button class="btn-pill" id="btn-power" type="button">
+          <span class="pill-dot" style="background: var(--accent);"></span>
+          <span>Power Grid</span>
+          <span class="pill-badge mono" id="badge-power">OFF</span>
+        </button>
+
+        <div class="popover" id="pop-power" role="dialog" aria-label="Power Grid layers">
+          <div class="pop-head">
+            <span class="pop-title">Power Grid Layers</span>
+            <button class="pop-done" id="btn-power-done" type="button">Done &times;</button>
+          </div>
+
+          <div class="pop-section">
+            <span class="micro-label">Background Mode</span>
+            <div class="seg-group" id="bg-mode-group">
+              <button class="seg-btn active" data-bg="off" type="button"><span>Off</span><span class="mono">Default</span></button>
+              <button class="seg-btn" data-bg="flows" type="button"><span>Flows &amp; Net Interchange</span><span class="mono">EIA-930</span></button>
+              <button class="seg-btn" data-bg="strain" type="button"><span>Grid Strain &amp; Spare Reserve</span><span class="mono">EIA-930</span></button>
+            </div>
+          </div>
+
+          <div class="pop-section">
+            <span class="micro-label">Transmission &amp; Motion</span>
+            <label class="check-row">
+              <span>230 kV+ Transmission Lines</span>
+              <input type="checkbox" id="chk-tx" />
+            </label>
+            <label class="check-row">
+              <span>Animate Flow Dots</span>
+              <input type="checkbox" id="chk-anim" />
+            </label>
+          </div>
+
+          <div class="pop-section">
+            <span class="micro-label">Power Plants (Zoom-Gated)</span>
+            <label class="check-row">
+              <span>Show Power Plants</span>
+              <input type="checkbox" id="chk-plants" />
+            </label>
+            <div class="chip-grid" id="fuel-chips">
+              <button class="chip gas-active" data-fuel="Natural Gas" type="button">Natural Gas</button>
+              <button class="chip" data-fuel="All Fuels" type="button">All Fuels</button>
+              <button class="chip" data-fuel="Nuclear" type="button">Nuclear</button>
+              <button class="chip" data-fuel="Coal" type="button">Coal</button>
+              <button class="chip" data-fuel="Wind / Solar" type="button">Wind / Solar</button>
+              <button class="chip" data-fuel="Storage" type="button">Storage</button>
+            </div>
+            <label class="check-row">
+              <span>Near NGPL (&le; 25 mi)</span>
+              <input type="checkbox" id="chk-plants-near" />
+            </label>
+          </div>
+
+          <div class="freshness-box" id="freshness-box">
+            <div class="fresh-row">
+              <span class="micro-label">Data Freshness</span>
+              <span class="lag-pill" id="lag-pill" style="display:none;">LAGGED</span>
+            </div>
+            <div class="fresh-row mono"><span>Demand:</span><span id="ts-demand">--</span></div>
+            <div class="fresh-row mono"><span>Flows:</span><span id="ts-flows">--</span></div>
+            <button class="link-btn" id="btn-sources" type="button">Sources &amp; Methodology</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data Centers Popover Trigger -->
+      <div class="popover-wrap">
+        <button class="btn-pill" id="btn-dc" type="button">
+          <span class="pill-dot" style="background: var(--dc-op);"></span>
+          <span>Data Centers</span>
+          <span class="pill-badge mono" id="badge-dc">OFF</span>
+        </button>
+
+        <div class="popover" id="pop-dc" role="dialog" aria-label="Data Center overlay">
+          <div class="pop-head">
+            <span class="pop-title">US Data Centers</span>
+            <button class="pop-done" id="btn-dc-done" type="button">Done &times;</button>
+          </div>
+
+          <div class="pop-section">
+            <label class="check-row">
+              <span>Show Data Centers</span>
+              <input type="checkbox" id="chk-dc" />
+            </label>
+            <span class="micro-label">Status Filter</span>
+            <div class="chip-grid" id="dc-status-chips">
+              <button class="chip active" data-dcst="All" type="button">All</button>
+              <button class="chip" data-dcst="Operating" type="button">Operating</button>
+              <button class="chip" data-dcst="Proposed & UC" type="button">Proposed &amp; UC</button>
+            </div>
+            <label class="check-row">
+              <span>Near NGPL (&le; 25 mi)</span>
+              <input type="checkbox" id="chk-dc-near" />
+            </label>
+          </div>
+
+          <div class="freshness-box">
+            <div class="fresh-row">
+              <span class="micro-label">Open-Data Cross-Check</span>
+              <span class="pill-badge mono" id="dc-xcheck-badge">--</span>
+            </div>
+            <div class="fresh-row mono"><span>FracTracker Edit:</span><span id="ts-ft">--</span></div>
+            <button class="link-btn" id="btn-mismatch" type="button">View Nightly Mismatch Log</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Map Zoom Controls -->
+  <div class="map-controls">
+    <button class="map-ctrl-btn" id="btn-zoom-in" type="button" title="Zoom in">+</button>
+    <button class="map-ctrl-btn" id="btn-zoom-out" type="button" title="Zoom out">&minus;</button>
+    <button class="map-ctrl-btn" id="btn-zoom-reset" type="button" title="Reset US view">&#8962;</button>
+  </div>
+
+  <!-- 72-Hour Replay Scrubber (visible ONLY when Flows & Net Interchange is ON) -->
+  <div class="scrubber" id="scrubber" role="region" aria-label="72-hour flow replay">
+    <button class="scrub-play" id="btn-play" type="button" title="Play / Pause replay">&#9654;</button>
+    <div class="scrub-mid">
+      <div class="scrub-top">
+        <span class="micro-label">EIA-930 Flow Replay</span>
+        <span class="mono" id="scrub-ts">--</span>
+      </div>
+      <input class="scrub-range" id="scrub-range" type="range" min="0" max="65" value="65" />
+    </div>
+  </div>
+
+  <!-- Dynamic Collapsible Legend -->
+  <aside class="legend" id="legend">
+    <button class="legend-head" id="btn-legend-toggle" type="button">
+      <span>Legend</span>
+      <span id="legend-chev">&#9662;</span>
+    </button>
+    <div class="legend-body" id="legend-body"></div>
+  </aside>
+
+  <!-- Dimmed backdrop behind Detail Drawer (viewports <= 900px) -->
+  <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+
+  <!-- Right-Hand Slide-In Detail Drawer -->
+  <aside class="drawer" id="drawer" aria-label="Inspector drawer">
+    <div class="drawer-head">
+      <button class="drawer-back" id="btn-drawer-back" type="button">&larr; Back</button>
+      <span class="micro-label" id="drawer-kind">INSPECTOR</span>
+      <button class="drawer-back" id="btn-drawer-close" type="button">&times;</button>
+    </div>
+    <div class="drawer-content" id="drawer-content"></div>
+  </aside>
+
+  <!-- Hover Tooltip -->
+  <div class="tooltip" id="tooltip"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
