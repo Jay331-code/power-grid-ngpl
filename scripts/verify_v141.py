@@ -40,6 +40,7 @@ _ap.add_argument("--base-url", default="", help="Test a deployed preview, e.g. h
 _args, _ = _ap.parse_known_args()
 if _args.base_url:
     PAGE = _args.base_url.rstrip("/") + "/index.html"
+    FALLBACK_PAGE = PAGE + "?eiaFallback=1"
 
 LANE_B_IDS = ["ERCO", "CISO", "MISO", "SWPP", "NYIS", "ISNE"]
 PJM_DELAY_NEEDLE = "EIA-930 · about 1–2 h behind (fuel mix up to about 1 day)"
