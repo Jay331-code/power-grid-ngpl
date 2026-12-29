@@ -1,0 +1,774 @@
+{
+  "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf",
+  "stations_count": 51,
+  "storage_count": 7,
+  "stations": [
+    {
+      "station_number": "139",
+      "id": "139",
+      "name": "Station 139 (Winkler)",
+      "state": "TX",
+      "segment": 9,
+      "segments": [
+        9
+      ],
+      "lon": -103.340136,
+      "lat": 32.065593,
+      "source": "main_map"
+    },
+    {
+      "station_number": "167",
+      "id": "167",
+      "name": "Station 167 (Lea)",
+      "state": "NM",
+      "segment": 7,
+      "segments": [
+        7,
+        8,
+        9
+      ],
+      "lon": -103.632886,
+      "lat": 32.913905,
+      "source": "main_map"
+    },
+    {
+      "station_number": "168",
+      "id": "168",
+      "name": "Station 168 (Bailey)",
+      "state": "TX",
+      "segment": 8,
+      "segments": [
+        8
+      ],
+      "lon": -103.008735,
+      "lat": 33.881668,
+      "source": "main_map"
+    },
+    {
+      "station_number": "169",
+      "id": "169",
+      "name": "Station 169 (Randall / Deaf Smith)",
+      "state": "TX",
+      "segment": 8,
+      "segments": [
+        8
+      ],
+      "lon": -102.355062,
+      "lat": 34.807522,
+      "source": "main_map"
+    },
+    {
+      "station_number": "111",
+      "id": "111",
+      "name": "Station 111 (Moore)",
+      "state": "TX",
+      "segment": 6,
+      "segments": [
+        6,
+        8,
+        10
+      ],
+      "lon": -101.541324,
+      "lat": 35.740239,
+      "source": "main_map"
+    },
+    {
+      "station_number": "154",
+      "id": "154",
+      "name": "Station 154 (Gray)",
+      "state": "TX",
+      "segment": 6,
+      "segments": [
+        6
+      ],
+      "lon": -100.665079,
+      "lat": 35.548669,
+      "source": "main_map"
+    },
+    {
+      "station_number": "184",
+      "id": "184",
+      "name": "Station 184 (Beckham / Sayre)",
+      "state": "OK",
+      "segment": 5,
+      "segments": [
+        5,
+        6
+      ],
+      "lon": -99.595113,
+      "lat": 35.317659,
+      "source": "main_map"
+    },
+    {
+      "station_number": "156",
+      "id": "156",
+      "name": "Station 156 (Kiowa)",
+      "state": "OK",
+      "segment": 2,
+      "segments": [
+        2,
+        3,
+        5
+      ],
+      "lon": -98.73005,
+      "lat": 35.074563,
+      "source": "main_map"
+    },
+    {
+      "station_number": "159",
+      "id": "159",
+      "name": "Station 159 (Woodward)",
+      "state": "OK",
+      "segment": 4,
+      "segments": [
+        4
+      ],
+      "lon": -99.350941,
+      "lat": 36.550844,
+      "source": "main_map"
+    },
+    {
+      "station_number": "102",
+      "id": "102",
+      "name": "Station 102 (Beaver)",
+      "state": "OK",
+      "segment": 10,
+      "segments": [
+        10
+      ],
+      "lon": -100.885208,
+      "lat": 36.558095,
+      "source": "main_map"
+    },
+    {
+      "station_number": "103",
+      "id": "103",
+      "name": "Station 103 (Ford)",
+      "state": "KS",
+      "segment": 4,
+      "segments": [
+        4,
+        10,
+        11
+      ],
+      "lon": -99.966506,
+      "lat": 37.523385,
+      "source": "main_map"
+    },
+    {
+      "station_number": "193",
+      "id": "193",
+      "name": "Station 193 (Edwards)",
+      "state": "KS",
+      "segment": 11,
+      "segments": [
+        11
+      ],
+      "lon": -99.506468,
+      "lat": 37.931295,
+      "source": "main_map"
+    },
+    {
+      "station_number": "104",
+      "id": "104",
+      "name": "Station 104 (Barton)",
+      "state": "KS",
+      "segment": 11,
+      "segments": [
+        11
+      ],
+      "lon": -98.931119,
+      "lat": 38.424391,
+      "source": "main_map"
+    },
+    {
+      "station_number": "194",
+      "id": "194",
+      "name": "Station 194 (Ellsworth)",
+      "state": "KS",
+      "segment": 11,
+      "segments": [
+        11
+      ],
+      "lon": -98.415126,
+      "lat": 38.862959,
+      "source": "main_map"
+    },
+    {
+      "station_number": "105",
+      "id": "105",
+      "name": "Station 105 (Cloud / Ottawa)",
+      "state": "KS",
+      "segment": 11,
+      "segments": [
+        11
+      ],
+      "lon": -97.804359,
+      "lat": 39.369569,
+      "source": "main_map"
+    },
+    {
+      "station_number": "195",
+      "id": "195",
+      "name": "Station 195 (Republic / Washington)",
+      "state": "KS",
+      "segment": 11,
+      "segments": [
+        11
+      ],
+      "lon": -97.327949,
+      "lat": 39.800329,
+      "source": "main_map"
+    },
+    {
+      "station_number": "106",
+      "id": "106",
+      "name": "Station 106 (Gage)",
+      "state": "NE",
+      "segment": 11,
+      "segments": [
+        11,
+        12
+      ],
+      "lon": -96.779676,
+      "lat": 40.289916,
+      "source": "main_map"
+    },
+    {
+      "station_number": "196",
+      "id": "196",
+      "name": "Station 196 (Cass / Otoe)",
+      "state": "NE",
+      "segment": 12,
+      "segments": [
+        12
+      ],
+      "lon": -96.240752,
+      "lat": 40.725368,
+      "source": "main_map"
+    },
+    {
+      "station_number": "107",
+      "id": "107",
+      "name": "Station 107 (Mills)",
+      "state": "IA",
+      "segment": 13,
+      "segments": [
+        13
+      ],
+      "lon": -95.454016,
+      "lat": 41.059995,
+      "source": "main_map"
+    },
+    {
+      "station_number": "108",
+      "id": "108",
+      "name": "Station 108 (Madison / Union)",
+      "state": "IA",
+      "segment": 13,
+      "segments": [
+        13
+      ],
+      "lon": -93.780897,
+      "lat": 41.228686,
+      "source": "main_map"
+    },
+    {
+      "station_number": "198",
+      "id": "198",
+      "name": "Station 198 (Marion)",
+      "state": "IA",
+      "segment": 13,
+      "segments": [
+        13
+      ],
+      "lon": -93.033941,
+      "lat": 41.291948,
+      "source": "main_map"
+    },
+    {
+      "station_number": "109",
+      "id": "109",
+      "name": "Station 109 (Keokuk)",
+      "state": "IA",
+      "segment": 13,
+      "segments": [
+        13,
+        14
+      ],
+      "lon": -92.473932,
+      "lat": 41.33738,
+      "source": "main_map"
+    },
+    {
+      "station_number": "199",
+      "id": "199",
+      "name": "Station 199 (Muscatine)",
+      "state": "IA",
+      "segment": 14,
+      "segments": [
+        14
+      ],
+      "lon": -91.19675,
+      "lat": 41.383495,
+      "source": "main_map"
+    },
+    {
+      "station_number": "110",
+      "id": "110",
+      "name": "Station 110 (Henry)",
+      "state": "IL",
+      "segment": 14,
+      "segments": [
+        14,
+        29
+      ],
+      "lon": -90.165195,
+      "lat": 41.391849,
+      "source": "main_map"
+    },
+    {
+      "station_number": "801",
+      "id": "801",
+      "name": "Station 801 (Carter)",
+      "state": "OK",
+      "segment": 2,
+      "segments": [
+        2,
+        15
+      ],
+      "lon": -97.209305,
+      "lat": 34.639389,
+      "source": "main_map"
+    },
+    {
+      "station_number": "812",
+      "id": "812",
+      "name": "Station 812 (Pittsburg)",
+      "state": "OK",
+      "segment": 16,
+      "segments": [
+        16
+      ],
+      "lon": -95.928687,
+      "lat": 34.574397,
+      "source": "main_map"
+    },
+    {
+      "station_number": "802",
+      "id": "802",
+      "name": "Station 802 (Lamar)",
+      "state": "TX",
+      "segment": 17,
+      "segments": [
+        17
+      ],
+      "lon": -95.639254,
+      "lat": 33.520032,
+      "source": "main_map"
+    },
+    {
+      "station_number": "803",
+      "id": "803",
+      "name": "Station 803 (Red River / Titus)",
+      "state": "TX",
+      "segment": 17,
+      "segments": [
+        17
+      ],
+      "lon": -94.911127,
+      "lat": 33.269001,
+      "source": "main_map"
+    },
+    {
+      "station_number": "341",
+      "id": "341",
+      "name": "Station 341 (Nueces)",
+      "state": "TX",
+      "segment": 20,
+      "segments": [
+        20,
+        21,
+        22
+      ],
+      "lon": -97.71741,
+      "lat": 27.873234,
+      "source": "main_map"
+    },
+    {
+      "station_number": "300",
+      "id": "300",
+      "name": "Station 300 (Victoria)",
+      "state": "TX",
+      "segment": 22,
+      "segments": [
+        22
+      ],
+      "lon": -96.92514,
+      "lat": 28.688064,
+      "source": "main_map"
+    },
+    {
+      "station_number": "301",
+      "id": "301",
+      "name": "Station 301 (Wharton / Fort Bend)",
+      "state": "TX",
+      "segment": 22,
+      "segments": [
+        22
+      ],
+      "lon": -96.129211,
+      "lat": 29.407851,
+      "source": "main_map"
+    },
+    {
+      "station_number": "302",
+      "id": "302",
+      "name": "Station 302 (Montgomery)",
+      "state": "TX",
+      "segment": 22,
+      "segments": [
+        22,
+        25,
+        26
+      ],
+      "lon": -95.255866,
+      "lat": 30.207563,
+      "source": "main_map"
+    },
+    {
+      "station_number": "343",
+      "id": "343",
+      "name": "Station 343 (Liberty / Chambers)",
+      "state": "TX",
+      "segment": 25,
+      "segments": [
+        25
+      ],
+      "lon": -94.580387,
+      "lat": 29.970839,
+      "source": "main_map"
+    },
+    {
+      "station_number": "348",
+      "id": "348",
+      "name": "Station 348 (Jefferson / Sabine)",
+      "state": "TX",
+      "segment": 23,
+      "segments": [
+        23,
+        25
+      ],
+      "lon": -93.871929,
+      "lat": 29.737972,
+      "source": "main_map"
+    },
+    {
+      "station_number": "342",
+      "id": "342",
+      "name": "Station 342 (Cameron)",
+      "state": "LA",
+      "segment": 23,
+      "segments": [
+        23
+      ],
+      "lon": -93.749531,
+      "lat": 29.795745,
+      "source": "main_map"
+    },
+    {
+      "station_number": "346",
+      "id": "346",
+      "name": "Station 346 (Cameron)",
+      "state": "LA",
+      "segment": 23,
+      "segments": [
+        23,
+        24
+      ],
+      "lon": -92.737853,
+      "lat": 30.016664,
+      "source": "main_map"
+    },
+    {
+      "station_number": "303",
+      "id": "303",
+      "name": "Station 303 (Angelina)",
+      "state": "TX",
+      "segment": 26,
+      "segments": [
+        26
+      ],
+      "lon": -94.70487,
+      "lat": 31.245605,
+      "source": "main_map"
+    },
+    {
+      "station_number": "304",
+      "id": "304",
+      "name": "Station 304 (Harrison)",
+      "state": "TX",
+      "segment": 26,
+      "segments": [
+        26
+      ],
+      "lon": -94.432659,
+      "lat": 32.408649,
+      "source": "main_map"
+    },
+    {
+      "station_number": "394",
+      "id": "394",
+      "name": "Station 394 (Cass)",
+      "state": "TX",
+      "segment": 17,
+      "segments": [
+        17,
+        26,
+        27
+      ],
+      "lon": -94.150997,
+      "lat": 33.095388,
+      "source": "main_map"
+    },
+    {
+      "station_number": "305",
+      "id": "305",
+      "name": "Station 305 (Miller / Hempstead)",
+      "state": "AR",
+      "segment": 27,
+      "segments": [
+        27
+      ],
+      "lon": -93.948367,
+      "lat": 33.471258,
+      "source": "main_map"
+    },
+    {
+      "station_number": "306",
+      "id": "306",
+      "name": "Station 306 (Hot Spring / Grant)",
+      "state": "AR",
+      "segment": 27,
+      "segments": [
+        27
+      ],
+      "lon": -92.819692,
+      "lat": 34.271691,
+      "source": "main_map"
+    },
+    {
+      "station_number": "307",
+      "id": "307",
+      "name": "Station 307 (White)",
+      "state": "AR",
+      "segment": 27,
+      "segments": [
+        27
+      ],
+      "lon": -91.771829,
+      "lat": 35.209903,
+      "source": "main_map"
+    },
+    {
+      "station_number": "308",
+      "id": "308",
+      "name": "Station 308 (Randolph / Clay)",
+      "state": "AR",
+      "segment": 27,
+      "segments": [
+        27
+      ],
+      "lon": -90.837624,
+      "lat": 36.299825,
+      "source": "main_map"
+    },
+    {
+      "station_number": "309",
+      "id": "309",
+      "name": "Station 309 (Cape Girardeau / Perry)",
+      "state": "MO",
+      "segment": 27,
+      "segments": [
+        27
+      ],
+      "lon": -89.875555,
+      "lat": 37.359165,
+      "source": "main_map"
+    },
+    {
+      "station_number": "310",
+      "id": "310",
+      "name": "Station 310 (Clinton / Marion)",
+      "state": "IL",
+      "segment": 28,
+      "segments": [
+        28
+      ],
+      "lon": -89.268249,
+      "lat": 38.532817,
+      "source": "main_map"
+    },
+    {
+      "station_number": "206A",
+      "id": "206A",
+      "name": "Station 206A (Loudon / Fayette)",
+      "state": "IL",
+      "segment": 28,
+      "segments": [
+        28
+      ],
+      "lon": -88.761753,
+      "lat": 39.108153,
+      "source": "main_map"
+    },
+    {
+      "station_number": "311",
+      "id": "311",
+      "name": "Station 311 (Piatt)",
+      "state": "IL",
+      "segment": 28,
+      "segments": [
+        28
+      ],
+      "lon": -88.639273,
+      "lat": 39.795501,
+      "source": "main_map"
+    },
+    {
+      "station_number": "312",
+      "id": "312",
+      "name": "Station 312 (Livingston)",
+      "state": "IL",
+      "segment": 28,
+      "segments": [
+        28,
+        34
+      ],
+      "lon": -88.439221,
+      "lat": 40.911981,
+      "source": "chicago_inset_400"
+    },
+    {
+      "station_number": "201",
+      "id": "201",
+      "name": "Station 201 (Herscher / Kankakee)",
+      "state": "IL",
+      "segment": 34,
+      "segments": [
+        34,
+        35,
+        36
+      ],
+      "lon": -88.091139,
+      "lat": 41.033927,
+      "source": "chicago_inset_400"
+    },
+    {
+      "station_number": "113",
+      "id": "113",
+      "name": "Station 113 (Joliet / Kendall)",
+      "state": "IL",
+      "segment": 14,
+      "segments": [
+        14,
+        28,
+        30,
+        31,
+        32,
+        33,
+        35,
+        40
+      ],
+      "lon": -88.187923,
+      "lat": 41.504399,
+      "source": "chicago_inset_400"
+    },
+    {
+      "station_number": "116",
+      "id": "116",
+      "name": "Station 116 (Belvidere / Boone)",
+      "state": "IL",
+      "segment": 29,
+      "segments": [
+        29,
+        37
+      ],
+      "lon": -88.864525,
+      "lat": 42.176993,
+      "source": "chicago_inset_400"
+    }
+  ],
+  "storage_fields": [
+    {
+      "id": "184",
+      "name": "Sayre Storage",
+      "county": "Beckham",
+      "state": "OK",
+      "segment": 5,
+      "lon": -99.61986,
+      "lat": 35.222043,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "388",
+      "name": "North Lansing Storage",
+      "county": "Harrison",
+      "state": "TX",
+      "segment": 26,
+      "lon": -94.662817,
+      "lat": 32.596781,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "205",
+      "name": "Keota Storage",
+      "county": "Keokuk",
+      "state": "IA",
+      "segment": 14,
+      "lon": -91.916596,
+      "lat": 41.355618,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "204",
+      "name": "Columbus Junction / Cairo Storage",
+      "county": "Louisa",
+      "state": "IA",
+      "segment": 14,
+      "lon": -91.387928,
+      "lat": 41.302492,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "206",
+      "name": "Loudon Storage",
+      "county": "Fayette",
+      "state": "IL",
+      "segment": 28,
+      "lon": -88.867023,
+      "lat": 39.103418,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "203",
+      "name": "Cooks Mills Storage",
+      "county": "Coles",
+      "state": "IL",
+      "segment": 28,
+      "lon": -88.415813,
+      "lat": 39.578705,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    },
+    {
+      "id": "201",
+      "name": "Herscher Storage",
+      "county": "Kankakee",
+      "state": "IL",
+      "segment": 34,
+      "lon": -88.091139,
+      "lat": 41.033927,
+      "source": "NGPL_SEGMENT_PIN_Map_Jul_2026.pdf"
+    }
+  ]
+}
