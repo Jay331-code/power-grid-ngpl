@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "functions": {
+    "api/live.py": {
+      "maxDuration": 300,
+      "includeFiles": "live_fetch.py"
+    }
+  }
+}
