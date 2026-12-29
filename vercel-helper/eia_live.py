@@ -5,6 +5,8 @@ CO2 is estimated from the EIA fuel mix using the same factors as the refresh scr
 from __future__ import annotations
 
 import concurrent.futures
+import csv
+import io
 import json
 import re
 import time
@@ -680,10 +682,131 @@ def _make_context(key):
     return env, memory, now
 
 
+
+def parse_eia_utc(s: str):
+    s = (s or "").strip()
+    if not s:
+        return None
+    for fmt in ("%m/%d/%Y %I:%M:%S %p", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _open_bulk_csv(url):
+    """Open a public EIA-930 bulk CSV. Akamai rejects some user agents on www.eia.gov."""
+    req = urllib.request.Request(url, headers={"User-Agent": "curl/8.5.0", "Accept": "*/*"})
+    return urllib.request.urlopen(req, timeout=90)
+
+
+def step_eia930_bulk(status: dict):
+    """Build eia930 from the public six-month CSVs when API v2 is blocked."""
+    y = NOW_UTC.year
+    half = "Jan_Jun" if NOW_UTC.month <= 6 else "Jul_Dec"
+    bal_url = f"https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_{y}_{half}.csv"
+    int_url = f"https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_INTERCHANGE_{y}_{half}.csv"
+    cutoff_parse = NOW_UTC - timedelta(days=10)
+    rows_by_ts = defaultdict(lambda: defaultdict(lambda: {
+        "demand": 0.0, "forecast": 0.0, "net_gen": 0.0, "interchange": 0.0,
+        "gas": 0.0, "nuclear": 0.0, "coal": 0.0, "wind": 0.0, "solar": 0.0,
+        "hydro": 0.0, "storage": 0.0, "other": 0.0
+    }))
+    with _open_bulk_csv(bal_url) as resp:
+        reader = csv.DictReader(io.TextIOWrapper(resp, encoding="utf-8", errors="replace", newline=""))
+        for row in reader:
+            ba = (row.get("Balancing Authority") or "").strip()
+            reg = BA_TO_REGION.get(ba)
+            if not reg:
+                continue
+            ts = parse_eia_utc(row.get("UTC Time at End of Hour", ""))
+            if not ts or ts < cutoff_parse:
+                continue
+            iso_ts = ts.strftime("%Y-%m-%dT%H:00:00Z")
+            acc = rows_by_ts[iso_ts][reg]
+            acc["demand"] += num0(row.get("Demand (MW) (Adjusted)") or row.get("Demand (MW)"))
+            acc["forecast"] += num0(row.get("Demand Forecast (MW)"))
+            acc["net_gen"] += num0(row.get("Net Generation (MW) (Adjusted)") or row.get("Net Generation (MW)"))
+            acc["interchange"] += num0(row.get("Total Interchange (MW) (Adjusted)") or row.get("Total Interchange (MW)"))
+            acc["gas"] += num0(row.get("Net Generation (MW) from Natural Gas (Adjusted)") or row.get("Net Generation (MW) from Natural Gas"))
+            acc["nuclear"] += num0(row.get("Net Generation (MW) from Nuclear (Adjusted)") or row.get("Net Generation (MW) from Nuclear"))
+            acc["coal"] += num0(row.get("Net Generation (MW) from Coal (Adjusted)") or row.get("Net Generation (MW) from Coal"))
+            acc["wind"] += (
+                num0(row.get("Net Generation (MW) from Wind without Integrated Battery Storage (Adjusted)") or row.get("Net Generation (MW) from Wind without Integrated Battery Storage"))
+                + num0(row.get("Net Generation (MW) from Wind with Integrated Battery Storage (Adjusted)") or row.get("Net Generation (MW) from Wind with Integrated Battery Storage"))
+            )
+            acc["solar"] += (
+                num0(row.get("Net Generation (MW) from Solar without Integrated Battery Storage (Adjusted)") or row.get("Net Generation (MW) from Solar without Integrated Battery Storage"))
+                + num0(row.get("Net Generation (MW) from Solar with Integrated Battery Storage (Adjusted)") or row.get("Net Generation (MW) from Solar with Integrated Battery Storage"))
+            )
+            acc["hydro"] += num0(row.get("Net Generation (MW) from Hydropower Excluding Pumped Storage (Adjusted)") or row.get("Net Generation (MW) from Hydropower Excluding Pumped Storage"))
+            acc["storage"] += (
+                num0(row.get("Net Generation (MW) from Battery Storage (Adjusted)") or row.get("Net Generation (MW) from Battery Storage"))
+                + num0(row.get("Net Generation (MW) from Pumped Storage  (Adjusted)") or row.get("Net Generation (MW) from Pumped Storage"))
+                + num0(row.get("Net Generation (MW) from Other Energy Storage (Adjusted)") or row.get("Net Generation (MW) from Other Energy Storage"))
+            )
+            acc["other"] += (
+                num0(row.get("Net Generation (MW) from All Petroleum Products (Adjusted)") or row.get("Net Generation (MW) from All Petroleum Products"))
+                + num0(row.get("Net Generation (MW) from Geothermal (Adjusted)") or row.get("Net Generation (MW) from Geothermal"))
+                + num0(row.get("Net Generation (MW) from Other Fuel Sources (Adjusted)") or row.get("Net Generation (MW) from Other Fuel Sources"))
+            )
+
+    all_ts = sorted(rows_by_ts.keys())
+    valid_ts = [t for t in all_ts if sum(1 for r in rows_by_ts[t].values() if r["demand"] > 0) >= 10]
+    timeline_ts = valid_ts[-72:]
+    if not valid_ts or not timeline_ts:
+        raise RuntimeError("EIA-930 bulk CSV returned no valid hourly demand frames")
+
+    ts_set = set(timeline_ts)
+    flows_by_ts = defaultdict(lambda: defaultdict(float))
+    cb_by_ts = defaultdict(dict)
+    max_int_utc = None
+    with _open_bulk_csv(int_url) as resp:
+        ireader = csv.DictReader(io.TextIOWrapper(resp, encoding="utf-8", errors="replace", newline=""))
+        for row in ireader:
+            ba1 = (row.get("Balancing Authority") or "").strip()
+            ba2 = (row.get("Directly Interconnected Balancing Authority") or "").strip()
+            cb_meta = CROSS_BORDER_BY_PAIR.get((ba1, ba2))
+            r1 = BA_TO_REGION.get(ba1)
+            r2 = BA_TO_REGION.get(ba2)
+            if not cb_meta and (not r1 or not r2 or r1 == r2):
+                continue
+            ts = parse_eia_utc(row.get("UTC Time at End of Hour", ""))
+            if not ts or ts < cutoff_parse:
+                continue
+            iso_ts = ts.strftime("%Y-%m-%dT%H:00:00Z")
+            if iso_ts not in ts_set:
+                continue
+            if max_int_utc is None or ts > max_int_utc:
+                max_int_utc = ts
+            raw_val = parse_float(row.get("Interchange (MW)"))
+            if cb_meta:
+                if raw_val is not None:
+                    cb_by_ts[iso_ts][cb_meta["id"]] = cb_by_ts[iso_ts].get(cb_meta["id"], 0.0) + raw_val
+                continue
+            flows_by_ts[iso_ts][(r1, r2)] += (raw_val if raw_val is not None else 0.0)
+
+    _assemble_eia930(
+        status, rows_by_ts, flows_by_ts, timeline_ts, max_int_utc,
+        "EIA-930 Electric Grid Monitor (Public Six-Month Bulk CSV)", cb_by_ts,
+    )
+
+
 def fetch_eia930(key: str) -> dict:
     env, memory, now = _make_context(key)
     status = {}
-    env["step_eia930_api_v2"](status, key)
+    try:
+        env["step_eia930_api_v2"](status, key)
+    except Exception as api_exc:
+        # api.eia.gov is fronted by Akamai, which returns an Access Denied page to Vercel.
+        # The public six-month CSVs on www.eia.gov are the same EIA-930 data, a bit older.
+        try:
+            env["step_eia930_bulk"](status)
+        except Exception as bulk_exc:
+            api_detail = _scrub_secret(str(api_exc), key)
+            bulk_detail = _scrub_secret(f"{type(bulk_exc).__name__}: {bulk_exc}", key)
+            raise RuntimeError(f"{api_detail}; bulk CSV fallback failed ({bulk_detail})") from None
     env["annotate_eia_carbon"]()
     out = env["annotate_default_frame"]()
     has_fuel = any(
@@ -696,4 +819,4 @@ def fetch_eia930(key: str) -> dict:
     return out
 
 
-_FUNCTIONS = {name: globals()[name] for name in ['fmt_ct', 'parse_float', 'num0', 'flow_state_for', 'cross_border_list_for_ts', 'net_region_pair_flows', 'corridors_from_pair_flows', 'neighbor_lists_from_pair_flows', '_eia_api_rows', '_period_to_iso', 'step_eia930_api_v2', '_assemble_eia930', '_record_eia_status', 'annotate_default_frame', 'annotate_eia_carbon']}
+_FUNCTIONS = {name: globals()[name] for name in ['fmt_ct', 'parse_float', 'num0', 'flow_state_for', 'cross_border_list_for_ts', 'net_region_pair_flows', 'corridors_from_pair_flows', 'neighbor_lists_from_pair_flows', '_eia_api_rows', '_period_to_iso', 'step_eia930_api_v2', 'parse_eia_utc', 'step_eia930_bulk', '_assemble_eia930', '_record_eia_status', 'annotate_default_frame', 'annotate_eia_carbon']}
