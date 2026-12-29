@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from live_fetch import fetch_all_live  # noqa: E402
+from live_fetch import fetch_helper_live as fetch_all_live  # noqa: E402
 
 ALLOWED_ORIGIN = "https://jay331-code.github.io"
 CACHE_SECONDS = 60
@@ -97,13 +97,18 @@ def get_live():
 
         try:
             payload = fetch_all_live()
-            body = json.dumps(_redact(payload)).encode("utf-8")
+            body = json.dumps(_redact(payload), separators=(",", ":")).encode("utf-8")
+            if len(body) > 4_000_000 and "eia930" in payload:
+                payload = dict(payload)
+                payload.pop("eia930")
+                payload["eia930_error"] = "EIA-930 data exceeded the response size limit"
+                body = json.dumps(_redact(payload), separators=(",", ":")).encode("utf-8")
             status = 200
             usable = any(
                 isinstance(m, dict) and m.get("status") in ("ok", "partial")
                 for m in (payload.get("markets") or {}).values()
             )
-            ttl = CACHE_SECONDS if usable else ERROR_CACHE_SECONDS
+            ttl = CACHE_SECONDS if usable and not payload.get("eia930_error") else ERROR_CACHE_SECONDS
         except Exception as exc:
             sys.stderr.write("[helper] live fetch failed: %s\n" % type(exc).__name__)
             body = json.dumps({

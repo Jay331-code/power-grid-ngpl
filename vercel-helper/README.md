@@ -1,6 +1,6 @@
 # Power Grid on-demand helper for Vercel
 
-Serves `GET /api/live` with the same JSON as the local Power Grid helper. It fetches grid operator prices and the Bank of Canada exchange rate only when a request needs fresh data. There are no cron jobs, background polling, or scheduled tasks.
+Serves `GET /api/live` with the same JSON as the local Power Grid helper. It fetches grid operator prices and the Bank of Canada exchange rate only when a request needs fresh data. When `EIA_API_KEY` is set, it also fetches EIA-930 demand, interchange, and fuel mix, and calculates estimated CO2. There are no cron jobs, background polling, or scheduled tasks.
 
 ## Deploy
 
@@ -16,7 +16,7 @@ An alternative without Git is to upload only this folder while signed in at [ver
 
 Add these yourself in the Vercel project's **Environment Variables** sidebar, then redeploy. Never put key values in these files.
 
-- `EIA_API_KEY`: optional. The existing helper reports only whether this is configured; it does not fetch EIA-930 data.
+- `EIA_API_KEY`: optional. Enables EIA-930 and adds an `eia930` field with the same structure as the map's `data/eia930.json`. Without this key, the original response is unchanged. If EIA fails, market data is still returned without `eia930`, and `eia930_error` describes the failure.
 - `PJM_API_KEY`: optional; enables PJM.
 - `AESO_API_KEY`: optional; enables Alberta (AESO).
 
@@ -29,7 +29,9 @@ Add these yourself in the Vercel project's **Environment Variables** sidebar, th
 
 ## Maintenance
 
-`live_fetch.py` is a copy of `../helper/live_fetch.py`, so this folder deploys independently. Copy it again if the original fetcher changes. Dependencies are pinned to the versions tested on Python 3.12. gridstatus is BSD-3 licensed; see `GRIDSTATUS-LICENSE`.
+`live_fetch.py` and `eia_live.py` are copies of the files in `../helper/`, so this folder deploys independently. Copy them again if the original fetcher changes. Dependencies are pinned to the versions tested on Python 3.12. gridstatus is BSD-3 licensed; see `GRIDSTATUS-LICENSE`.
+
+EIA data is fetched from EIA API v2. CO2 is estimated from EIA fuel mix, as in `scripts/refresh_data.py`.
 
 Measured with a clean Python 3.12 install: 222.24 MB before bytecode and 301.93 MB with all bytecode compiled, including Vercel's Python runtime. Vercel's Python limit is 500 MB uncompressed ([limits](https://vercel.com/docs/functions/limitations)).
 

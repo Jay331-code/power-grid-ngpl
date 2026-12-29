@@ -5,7 +5,7 @@ Runs ONLY when explicitly invoked (by helper/server.py on an HTTP request, or by
 No background threads, no scheduled jobs, no polling when closed.
 
 Reads optional API keys ONLY from environment variables (never hardcoded, printed, or logged):
-  - EIA_API_KEY  (optional; for live EIA-930 v2 API pulls if configured)
+  - EIA_API_KEY  (optional; fetches EIA-930 demand, interchange, fuel mix and estimated CO2 if configured)
   - PJM_API_KEY  (optional; free PJM Data Miner 2 key for PJM live prices/load/fuel)
   - AESO_API_KEY (optional; free AESO API portal key for Alberta live pool price)
 """
@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+
+from eia_live import fetch_eia930
 
 try:
     from zoneinfo import ZoneInfo
@@ -416,7 +418,27 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
     return out
 
 
-def fetch_all_live() -> Dict[str, Any]:
+def fetch_helper_live() -> Dict[str, Any]:
+    """Fetch market data and, when configured, EIA-930, only for this call."""
+    key = (os.environ.get("EIA_API_KEY") or "").strip()
+    if not key:
+        return _fetch_all_markets()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+        eia_future = ex.submit(fetch_eia930, key)
+        started = now_utc()
+        payload = _fetch_all_markets()
+        try:
+            payload["eia930"] = eia_future.result()
+        except Exception as exc:
+            # Keep market data; the map falls back to its static EIA file.
+            # Never return the upstream exception text, which may contain the key.
+            payload["eia930_error"] = f"EIA-930 fetch failed ({type(exc).__name__})"
+        payload["elapsed_s"] = round(max(payload.get("elapsed_s", 0), (now_utc() - started).total_seconds()), 2)
+        return payload
+
+
+def _fetch_all_markets() -> Dict[str, Any]:
     """Run one on-demand fetch across BoC FX + all 9 ISOs in parallel."""
     t0 = now_utc()
     fx = fetch_boc_cad_usd()
@@ -457,6 +479,10 @@ def fetch_all_live() -> Dict[str, Any]:
         "markets_with_price": sorted(ok_prices),
         "markets": markets,
     }
+
+
+# The offline refresh script handles EIA separately and saves only market data here.
+fetch_all_live = _fetch_all_markets
 
 
 if __name__ == "__main__":
