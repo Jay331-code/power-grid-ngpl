@@ -172,7 +172,7 @@ def _scrub_secret(text, key):
             if variant:
                 text = text.replace(variant, "[redacted]")
     text = re.sub(r"(?i)(api_key=)[^&\s]+", r"\1[redacted]", text)
-    return text[:400]
+    return text[:1200]
 
 
 def _describe_request_error(exc, key):
@@ -606,11 +606,59 @@ def _make_context(key):
     def atomic_write_text(path, text):
         memory[path.name] = text
 
+    def _x_params_request(url):
+        """Move every query parameter except the EIA key into the X-Params header.
+
+        EIA's edge was returning an Akamai 'Access Denied' page for the long
+        facet query string from Vercel. EIA documents X-Params for that case,
+        and says the key itself must stay in the URL.
+        """
+        parts = urllib.parse.urlsplit(url)
+        pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        key_pairs = [(k, v) for k, v in pairs if k == "api_key"]
+        body = {}
+        facets = {}
+        sort_cols = {}
+        for k, v in pairs:
+            if k == "api_key":
+                continue
+            if k.startswith("facets[") and k.endswith("][]"):
+                facets.setdefault(k[len("facets["):-3], []).append(v)
+            elif k.startswith("data["):
+                body.setdefault("data", []).append(v)
+            elif k.startswith("sort["):
+                idx = k[len("sort["):].split("]", 1)[0]
+                field = "column" if k.endswith("[column]") else "direction" if k.endswith("[direction]") else None
+                if field:
+                    sort_cols.setdefault(idx, {})[field] = v
+            elif k in ("offset", "length"):
+                try:
+                    body[k] = int(v)
+                except ValueError:
+                    body[k] = v
+            else:
+                body[k] = v
+        if facets:
+            body["facets"] = facets
+        if sort_cols:
+            body["sort"] = [sort_cols[i] for i in sorted(sort_cols, key=lambda x: int(x) if str(x).isdigit() else 0)]
+        short = urllib.parse.urlunsplit((
+            parts.scheme, parts.netloc, parts.path,
+            urllib.parse.urlencode(key_pairs), "",
+        ))
+        headers = {
+            "User-Agent": UA,
+            "Accept": "application/json",
+            "X-Params": json.dumps(body, separators=(",", ":")),
+        }
+        return short, headers
+
     def http_get_json(url, timeout=20):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("EIA request deadline exceeded")
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+        short, headers = _x_params_request(url)
+        req = urllib.request.Request(short, headers=headers)
         # Do not use the refresh script's curl fallback: it would put the key in a command line.
         with urllib.request.urlopen(req, timeout=min(20, remaining)) as resp:
             return json.loads(resp.read().decode("utf-8"))
