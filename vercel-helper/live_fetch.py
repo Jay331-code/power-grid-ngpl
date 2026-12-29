@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """
-On-demand live market & exchange rate fetcher for US Power Grid + NGPL Dashboard v1.3.0.
-Runs ONLY when explicitly invoked (by helper/server.py on an HTTP request, or by refresh_data.py).
+On-demand live market & exchange rate fetcher for US Power Grid + NGPL Dashboard v1.4.0.
+Runs ONLY when explicitly invoked (by api/index.py on an HTTP request, or by refresh_data.py).
 No background threads, no scheduled jobs, no polling when closed.
 
+Lane B (v1.4.0): keyless public 5-minute load and fuel mix for ERCOT, CAISO, MISO, SPP,
+NYISO, and ISO-NE, with completeness filtering, exact UTC/CT conversion, and per-feed
+status (ok / stale / partial / error) + age in minutes.
+Lane A: PJM demand and fuel mix use EIA-930 in the browser (no PJM key required).
+
 Reads optional API keys ONLY from environment variables (never hardcoded, printed, or logged):
-  - EIA_API_KEY  (optional; fetches EIA-930 demand, interchange, fuel mix and estimated CO2 if configured)
-  - PJM_API_KEY  (optional; free PJM Data Miner 2 key for PJM live prices/load/fuel)
+  - EIA_API_KEY  (optional; fetches EIA-930 bulk fallback if configured)
+  - PJM_API_KEY  (optional; PJM price only — Lane A demand/fuel use EIA-930)
   - AESO_API_KEY (optional; free AESO API portal key for Alberta live pool price)
 """
 from __future__ import annotations
@@ -15,7 +20,6 @@ import concurrent.futures
 import json
 import math
 import os
-import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -29,6 +33,9 @@ try:
     CT_TZ = ZoneInfo("America/Chicago")
 except Exception:
     CT_TZ = timezone(timedelta(hours=-6))
+
+# MISO market time is Eastern Standard Time (UTC-5) year-round (no DST).
+MISO_EST_TZ = timezone(timedelta(hours=-5))
 
 # Direct combustion CO2 emission factors (g CO2 / kWh)
 # Source: U.S. EIA FAQ "How much carbon dioxide is produced per kilowatthour of U.S. electricity generation?"
@@ -51,10 +58,12 @@ EMISSION_FACTORS_SOURCE = (
     "Other residual 450; Nuclear/Hydro/Wind/Solar/Storage 0 g CO2/kWh)"
 )
 
-# Operator feeds allowed to supersede EIA-930 in CARBON mode per Troi Spec v1.1 Item B:
-# "Use CAISO, PJM, MISO, ISO-NE, and NYISO when a newer complete fuel set is available.
-#  ERCOT, SPP, and unavailable operator feeds use hourly EIA-930 CO2 by fuel."
-OPERATOR_CARBON_ALLOWED = {"CISO", "PJM", "MISO", "ISNE", "NYIS"}
+# Plan v2.1 Lane B: all six keyless public operator 5-min feeds drive live Strain & Carbon "now".
+# Lane A: PJM uses EIA-930 in the browser (no PJM key).
+LANE_B_OPERATORS = {"ERCO", "CISO", "MISO", "SWPP", "NYIS", "ISNE"}
+OPERATOR_CARBON_ALLOWED = set(LANE_B_OPERATORS)
+STALE_FEED_MINUTES = 30.0
+FEED_TIMEOUT_SECONDS = 20.0
 
 
 def now_utc() -> datetime:
@@ -66,6 +75,13 @@ def fmt_ct_short(dt: Optional[datetime]) -> Optional[str]:
         return None
     d = dt.astimezone(CT_TZ)
     return d.strftime("%b %d, %I:%M %p CT").replace(" 0", " ")
+
+
+def fmt_ct_time(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    d = dt.astimezone(CT_TZ)
+    return d.strftime("%I:%M %p CT").lstrip("0")
 
 
 def fmt_ct_iso(dt: Optional[datetime]) -> Optional[str]:
@@ -155,9 +171,7 @@ def compute_carbon_from_fuel_mw(fuel_mw: Dict[str, float]) -> Optional[Dict[str,
             "ef_g_kwh": ef,
             "co2_g_kwh": round(contrib_g_kwh, 1),
         })
-    # Merge if both Other and Oil exist into separate or keep raw_fuel for clarity
     by_fuel.sort(key=lambda x: (-x["co2_g_kwh"], -x["mw"]))
-    # Also compute 8-fuel pct map matching dashboard
     pct_8: Dict[str, float] = {f: 0.0 for f in ("Hydro", "Storage", "Natural Gas", "Other", "Wind", "Nuclear", "Solar", "Coal")}
     for item in by_fuel:
         f8 = item["fuel"] if item["fuel"] in pct_8 else "Other"
@@ -196,7 +210,6 @@ def fetch_boc_cad_usd() -> Dict[str, Any]:
                 "fetched_ct": fmt_ct_short(fetched),
             }
         latest = history[-1]
-        # Bank of Canada publishes on business days; check age (>4 calendar days = stale)
         latest_dt = datetime.strptime(latest["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
         age_days = (fetched - latest_dt).total_seconds() / 86400.0
         return {
@@ -204,7 +217,7 @@ def fetch_boc_cad_usd() -> Dict[str, Any]:
             "pair": "USD per CAD",
             "rate_usd_per_cad": latest["rate_usd_per_cad"],
             "date": latest["date"],
-            "stale": age_days > 5.5,  # accounts for 3-day holiday weekends (e.g. Dec 25-28)
+            "stale": age_days > 5.5,
             "history": history,
             "source": "Bank of Canada Valet API (FXCADUSD)",
             "source_url": "https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/",
@@ -222,33 +235,84 @@ def fetch_boc_cad_usd() -> Dict[str, Any]:
         }
 
 
-def extract_fuel_from_df(df) -> Tuple[Optional[Dict[str, float]], Optional[datetime]]:
-    if df is None or len(df) == 0:
-        return None, None
-    row = df.iloc[-1]
-    ts = parse_ts(row.get("Interval Start") if "Interval Start" in df.columns else row.get("Time"))
+def fetch_miso_public_fuel_mix() -> Tuple[Optional[Dict[str, float]], Optional[datetime]]:
+    """Fetch MISO's current 5-minute public fuel mix directly from public-api.misoenergy.org.
+    MISO retired the legacy MISORTWDDataBroker endpoint used by older gridstatus versions.
+    MISO market timestamps (INTERVALEST) are fixed EST (UTC-5) year-round without DST.
+    """
+    url = "https://public-api.misoenergy.org/api/FuelMix"
+    r = requests.get(url, timeout=10, headers={"Accept": "application/json", "User-Agent": "PowerGridNGPL/1.4"})
+    r.raise_for_status()
+    payload = r.json()
+    rows = ((payload.get("Fuel") or {}).get("Type")) or []
     fuel_mw: Dict[str, float] = {}
-    for col in df.columns:
-        canon = map_fuel_column(str(col))
+    ts_utc: Optional[datetime] = None
+    for item in rows:
+        cat = str(item.get("CATEGORY") or "").strip()
+        canon = map_fuel_column(cat)
         if not canon:
             continue
-        v = safe_float(row[col])
-        if v is not None:
-            fuel_mw[canon] = fuel_mw.get(canon, 0.0) + v
-    return (fuel_mw if fuel_mw else None), ts
+        val = safe_float(item.get("ACT"))
+        if val is not None:
+            fuel_mw[canon] = fuel_mw.get(canon, 0.0) + val
+        if ts_utc is None and item.get("INTERVALEST"):
+            try:
+                dt_est = datetime.strptime(str(item["INTERVALEST"]).strip(), "%Y-%m-%d %I:%M:%S %p")
+                ts_utc = dt_est.replace(tzinfo=MISO_EST_TZ).astimezone(timezone.utc)
+            except Exception:
+                pass
+    pos_fuels = [k for k, v in fuel_mw.items() if v > 0]
+    total_pos = sum(v for v in fuel_mw.values() if v > 0)
+    if len(pos_fuels) >= 2 and total_pos > 100.0 and ts_utc is not None:
+        return fuel_mw, ts_utc
+    return None, None
+
+
+def extract_fuel_from_df(df) -> Tuple[Optional[Dict[str, float]], Optional[datetime]]:
+    """Lane B Condition 2: scan backwards and return the latest fully reported fuel interval
+    (valid timestamp, >= 2 positive fuel categories, total positive MW > 100).
+    """
+    if df is None or len(df) == 0:
+        return None, None
+    has_start = "Interval Start" in df.columns
+    for idx in range(len(df) - 1, -1, -1):
+        row = df.iloc[idx]
+        ts = parse_ts(row.get("Interval Start") if has_start else row.get("Time"))
+        if ts is None:
+            continue
+        fuel_mw: Dict[str, float] = {}
+        for col in df.columns:
+            canon = map_fuel_column(str(col))
+            if not canon:
+                continue
+            v = safe_float(row[col])
+            if v is not None:
+                fuel_mw[canon] = fuel_mw.get(canon, 0.0) + v
+        pos_fuels = [k for k, v in fuel_mw.items() if v > 0]
+        total_pos = sum(v for v in fuel_mw.values() if v > 0)
+        if len(pos_fuels) >= 2 and total_pos > 100.0:
+            return fuel_mw, ts
+    return None, None
 
 
 def extract_load_from_df(df, col_candidates=("Load", "Ontario Load", "Market Total Load")) -> Tuple[Optional[float], Optional[datetime]]:
+    """Lane B Condition 2: scan backwards and return the latest interval with non-zero demand."""
     if df is None or len(df) == 0:
         return None, None
-    row = df.iloc[-1]
-    ts = parse_ts(row.get("Interval Start") if "Interval Start" in df.columns else row.get("Time"))
-    for c in col_candidates:
-        if c in df.columns:
+    has_start = "Interval Start" in df.columns
+    present_cols = [c for c in col_candidates if c in df.columns]
+    if not present_cols:
+        return None, None
+    for idx in range(len(df) - 1, -1, -1):
+        row = df.iloc[idx]
+        ts = parse_ts(row.get("Interval Start") if has_start else row.get("Time"))
+        if ts is None:
+            continue
+        for c in present_cols:
             v = safe_float(row[c])
-            if v is not None:
+            if v is not None and v > 0:
                 return round(v, 1), ts
-    return None, ts
+    return None, None
 
 
 def pick_lmp_row(df, preferred_locs: List[str], price_col: str = "LMP"):
@@ -275,6 +339,20 @@ def pick_lmp_row(df, preferred_locs: List[str], price_col: str = "LMP"):
     return price, chosen_loc, ts
 
 
+def _age_minutes(fetched: datetime, ts: Optional[datetime]) -> Optional[float]:
+    if ts is None:
+        return None
+    return round(max(0.0, (fetched - ts).total_seconds() / 60.0), 1)
+
+
+def _metric_status(has_value: bool, age_min: Optional[float]) -> str:
+    if not has_value:
+        return "error"
+    if age_min is not None and age_min > STALE_FEED_MINUTES:
+        return "stale"
+    return "ok"
+
+
 def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str], fx_stale: bool) -> Dict[str, Any]:
     import gridstatus
 
@@ -291,10 +369,12 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
         "AESO": ("AESO", "AESO", "CAD", ["POOL"], "AESO System Pool Price", False),
     }
     name, cls_name, currency, hubs, hub_desc, approx_area = meta_map[iso_id]
+    is_lane_b = iso_id in LANE_B_OPERATORS
     out: Dict[str, Any] = {
         "id": iso_id,
         "name": name,
         "source": f"gridstatus · {name}",
+        "interval_label": "5-min" if is_lane_b else None,
         "currency": currency,
         "hub_label": hub_desc,
         "approximate_area": approx_area,
@@ -314,17 +394,29 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
         "load_mw": None,
         "load_ts_utc": None,
         "load_ts_ct": None,
+        "load_ts_ct_time": None,
+        "load_age_min": None,
+        "load_status": "error",
         "fuel_mix": None,
         "fuel_ts_utc": None,
         "fuel_ts_ct": None,
+        "fuel_ts_ct_time": None,
+        "fuel_age_min": None,
+        "fuel_status": "error",
+        "feed_status": "error",
+        "feed_reason": None,
         "carbon": None,
         "operator_carbon_allowed": iso_id in OPERATOR_CARBON_ALLOWED,
     }
 
-    # Check API key requirements without ever logging or printing key values
+    # Lane A: PJM uses EIA-930 in the browser (no PJM key required for demand/fuel).
     if iso_id == "PJM" and not os.environ.get("PJM_API_KEY"):
         out["status"] = "no_key"
-        out["reason"] = "Requires free PJM Data Miner 2 API key (PJM_API_KEY env var on helper host)"
+        out["reason"] = "PJM uses EIA-930 (no PJM key required for demand/fuel; price requires PJM_API_KEY)"
+        out["load_status"] = "eia_only"
+        out["fuel_status"] = "eia_only"
+        out["feed_status"] = "eia_only"
+        out["feed_reason"] = "Lane A: EIA-930 in browser"
         return out
     if iso_id == "AESO" and not os.environ.get("AESO_API_KEY"):
         out["status"] = "no_key"
@@ -336,9 +428,11 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
     except Exception as e:
         out["status"] = "error"
         out["reason"] = f"Init failed: {e}"
+        out["feed_reason"] = f"Init failed: {type(e).__name__}"
         return out
 
     errors: List[str] = []
+    feed_errors: List[str] = []
 
     # 1. Price
     try:
@@ -372,7 +466,7 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
     except Exception as e:
         errors.append(f"price: {type(e).__name__}: {str(e)[:120]}")
 
-    # 2. Load
+    # 2. Load (5-min demand)
     try:
         df_l = None
         if iso_id in ("ERCO", "NYIS"):
@@ -386,26 +480,76 @@ def fetch_one_iso(iso_id: str, fx_rate: Optional[float], fx_date: Optional[str],
             out["load_mw"] = load_mw
             out["load_ts_utc"] = ts_l.isoformat() if ts_l else None
             out["load_ts_ct"] = fmt_ct_short(ts_l)
+            out["load_ts_ct_time"] = fmt_ct_time(ts_l)
+            out["load_age_min"] = _age_minutes(fetched, ts_l)
+        else:
+            feed_errors.append("load: no complete interval")
     except Exception as e:
-        errors.append(f"load: {type(e).__name__}: {str(e)[:120]}")
+        msg = f"load: {type(e).__name__}: {str(e)[:120]}"
+        errors.append(msg)
+        feed_errors.append(msg)
 
-    # 3. Fuel mix & Carbon (for allowed ISOs)
+    # 3. Fuel mix & Carbon (all 6 Lane B operators)
     try:
-        df_f = None
-        if iso_id == "NYIS":
-            df_f = iso.get_fuel_mix(date="today")
-        elif hasattr(iso, "get_fuel_mix"):
-            df_f = iso.get_fuel_mix(date="latest")
-        fuel_mw, ts_f = extract_fuel_from_df(df_f)
+        fuel_mw: Optional[Dict[str, float]] = None
+        ts_f: Optional[datetime] = None
+        if iso_id == "MISO":
+            # MISO retired MISORTWDDataBroker; call MISO's keyless public FuelMix API directly.
+            try:
+                fuel_mw, ts_f = fetch_miso_public_fuel_mix()
+                if fuel_mw:
+                    out["fuel_source"] = "MISO public FuelMix API"
+            except Exception as e_pub:
+                feed_errors.append(f"fuel_pub: {type(e_pub).__name__}: {str(e_pub)[:80]}")
+            if not fuel_mw and hasattr(iso, "get_fuel_mix"):
+                df_f = iso.get_fuel_mix(date="latest")
+                fuel_mw, ts_f = extract_fuel_from_df(df_f)
+        else:
+            df_f = None
+            if iso_id == "NYIS":
+                df_f = iso.get_fuel_mix(date="today")
+            elif hasattr(iso, "get_fuel_mix"):
+                df_f = iso.get_fuel_mix(date="latest")
+            fuel_mw, ts_f = extract_fuel_from_df(df_f)
+
         if fuel_mw:
             out["fuel_mix"] = {k: round(v, 1) for k, v in fuel_mw.items()}
             out["fuel_ts_utc"] = ts_f.isoformat() if ts_f else None
             out["fuel_ts_ct"] = fmt_ct_short(ts_f)
+            out["fuel_ts_ct_time"] = fmt_ct_time(ts_f)
+            out["fuel_age_min"] = _age_minutes(fetched, ts_f)
             carb = compute_carbon_from_fuel_mw(fuel_mw)
             if carb:
                 out["carbon"] = carb
+        else:
+            feed_errors.append("fuel: no complete interval")
     except Exception as e:
-        errors.append(f"fuel: {type(e).__name__}: {str(e)[:120]}")
+        msg = f"fuel: {type(e).__name__}: {str(e)[:120]}"
+        errors.append(msg)
+        feed_errors.append(msg)
+
+    # Per-feed status & staleness (Lane B Conditions 4 & 5)
+    out["load_status"] = _metric_status(out["load_mw"] is not None, out["load_age_min"])
+    out["fuel_status"] = _metric_status(out["fuel_mix"] is not None, out["fuel_age_min"])
+    if out["load_status"] == "ok" and out["fuel_status"] == "ok":
+        out["feed_status"] = "ok"
+        out["feed_reason"] = None
+    elif out["load_status"] == "error" and out["fuel_status"] == "error":
+        out["feed_status"] = "error"
+        out["feed_reason"] = "; ".join(feed_errors) if feed_errors else "Load and fuel mix unavailable"
+    elif "stale" in (out["load_status"], out["fuel_status"]):
+        out["feed_status"] = "stale"
+        parts = []
+        if out["load_status"] == "stale":
+            parts.append(f"load {out['load_age_min']}m old")
+        if out["fuel_status"] == "stale":
+            parts.append(f"fuel {out['fuel_age_min']}m old")
+        if feed_errors:
+            parts.extend(feed_errors)
+        out["feed_reason"] = "; ".join(parts) if parts else "Feed older than 30 min"
+    else:
+        out["feed_status"] = "partial"
+        out["feed_reason"] = "; ".join(feed_errors) if feed_errors else "Partial feed"
 
     if out["price_usd_mwh"] is not None or out["load_mw"] is not None or out["fuel_mix"] is not None:
         out["status"] = "ok" if out["price_usd_mwh"] is not None else "partial"
@@ -431,8 +575,6 @@ def fetch_helper_live() -> Dict[str, Any]:
         try:
             payload["eia930"] = eia_future.result()
         except Exception as exc:
-            # Keep market data; the map falls back to its static EIA file.
-            # Never return the upstream exception text, which may contain the key.
             detail = str(exc).strip()
             try:
                 from eia_live import _scrub_secret
@@ -448,7 +590,7 @@ def fetch_helper_live() -> Dict[str, Any]:
 
 
 def _fetch_all_markets() -> Dict[str, Any]:
-    """Run one on-demand fetch across BoC FX + all 9 ISOs in parallel."""
+    """Run one on-demand fetch across BoC FX + all 9 ISOs in parallel (per-feed timeout ~20s)."""
     t0 = now_utc()
     fx = fetch_boc_cad_usd()
     fx_rate = fx.get("rate_usd_per_cad") if fx.get("status") == "ok" else None
@@ -458,26 +600,51 @@ def _fetch_all_markets() -> Dict[str, Any]:
     iso_ids = ["ERCO", "CISO", "MISO", "SWPP", "NYIS", "ISNE", "PJM", "IESO", "AESO"]
     markets: Dict[str, Any] = {}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as ex:
-        futs = {ex.submit(fetch_one_iso, iid, fx_rate, fx_date, fx_stale): iid for iid in iso_ids}
-        for fut in concurrent.futures.as_completed(futs, timeout=25):
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(iso_ids))
+    futs = {ex.submit(fetch_one_iso, iid, fx_rate, fx_date, fx_stale): iid for iid in iso_ids}
+    try:
+        for fut in concurrent.futures.as_completed(futs, timeout=FEED_TIMEOUT_SECONDS + 5):
             iid = futs[fut]
             try:
-                markets[iid] = fut.result(timeout=20)
+                markets[iid] = fut.result(timeout=1)
             except Exception as e:
                 markets[iid] = {
                     "id": iid,
                     "name": iid,
                     "status": "error",
-                    "reason": f"Timeout/error: {e}",
+                    "feed_status": "error",
+                    "load_status": "error",
+                    "fuel_status": "error",
+                    "reason": f"Error: {type(e).__name__}: {str(e)[:120]}",
+                    "feed_reason": f"Error: {type(e).__name__}",
                     "fetched_utc": now_utc().isoformat(),
                     "fetched_ct": fmt_ct_short(now_utc()),
                 }
+    except concurrent.futures.TimeoutError:
+        pass
+    finally:
+        for fut, iid in futs.items():
+            if iid not in markets:
+                fut.cancel()
+                markets[iid] = {
+                    "id": iid,
+                    "name": iid,
+                    "status": "error",
+                    "feed_status": "error",
+                    "load_status": "error",
+                    "fuel_status": "error",
+                    "reason": f"Timeout after {int(FEED_TIMEOUT_SECONDS)}s",
+                    "feed_reason": f"Timeout after {int(FEED_TIMEOUT_SECONDS)}s",
+                    "fetched_utc": now_utc().isoformat(),
+                    "fetched_ct": fmt_ct_short(now_utc()),
+                }
+        ex.shutdown(wait=False, cancel_futures=True)
 
     elapsed_s = round((now_utc() - t0).total_seconds(), 2)
     ok_prices = [k for k, v in markets.items() if v.get("price_usd_mwh") is not None]
+    ok_lane_b = [k for k in sorted(LANE_B_OPERATORS) if (markets.get(k) or {}).get("feed_status") == "ok"]
     return {
-        "schema_version": "1.3.0",
+        "schema_version": "1.4.0",
         "fetched_utc": now_utc().isoformat(),
         "fetched_ct": fmt_ct_short(now_utc()),
         "elapsed_s": elapsed_s,
@@ -486,6 +653,7 @@ def _fetch_all_markets() -> Dict[str, Any]:
         "emission_factors_source": EMISSION_FACTORS_SOURCE,
         "fx_cad_usd": fx,
         "markets_with_price": sorted(ok_prices),
+        "lane_b_ok": ok_lane_b,
         "markets": markets,
     }
 
@@ -498,6 +666,6 @@ if __name__ == "__main__":
     res = fetch_all_live()
     out_path = Path(__file__).resolve().parent.parent / "data" / "live_markets.json"
     out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
-    print(f"Wrote {out_path} in {res['elapsed_s']}s; prices ok ({len(res['markets_with_price'])}/9): {res['markets_with_price']}")
+    print(f"Wrote {out_path} in {res['elapsed_s']}s; prices ok ({len(res['markets_with_price'])}/9): {res['markets_with_price']}; lane_b_ok ({len(res['lane_b_ok'])}/6): {res['lane_b_ok']}")
     for k, m in res["markets"].items():
-        print(f"  {k:4s}: status={m.get('status'):7s} price_usd={m.get('price_usd_mwh')} loc={m.get('price_location')} load={m.get('load_mw')} carbon={((m.get('carbon') or {}).get('carbon_g_kwh'))} ts={m.get('price_ts_ct')} reason={m.get('reason')}")
+        print(f"  {k:4s}: feed={m.get('feed_status'):8s} load={m.get('load_mw')} ({m.get('load_age_min')}m) fuel_n={len(m.get('fuel_mix') or {})} ({m.get('fuel_age_min')}m) carbon={((m.get('carbon') or {}).get('carbon_g_kwh'))} reason={m.get('feed_reason') or m.get('reason')}")

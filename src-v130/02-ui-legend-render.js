@@ -295,7 +295,22 @@
         '<div class="leg-seq-bar">' + blocks + '</div>' +
         '<div class="leg-seq-labels mono">' + labels + '</div>' +
         '<div class="leg-carbon-ends"><span>LOW CARBON</span><span>HIGH CARBON</span></div>';
-      noteHTML = '<div class="leg-note">Estimated CO2 from local generation.</div>';
+      const fr = currentFrame();
+      let feedsHTML = "";
+      if (!state.isReplay) {
+        const opRows = LANE_B_ORDER.map(rid => {
+          const h = getRegionFeedHealth(rid, "carbon", fr);
+          const bCls = h.status === "ok" ? "tag-live" : "tag-stale";
+          return '<div class="leg-feed-row" data-feed-rid="' + rid + '" data-feed-status="' + h.status + '"><span class="leg-feed-name">' + esc(h.name) + '</span><span class="leg-feed-badge ' + bCls + '">' + esc(h.badge) + '</span><span class="leg-feed-age mono">' + esc(h.text) + '</span></div>';
+        }).join("");
+        const pjmH = getRegionFeedHealth("PJM", "carbon", fr);
+        feedsHTML =
+          '<div class="leg-feeds" id="leg-feed-health">' +
+            opRows +
+            '<div class="leg-feed-pjm" data-feed-rid="PJM" data-feed-status="eia"><span class="leg-feed-name">PJM</span> <span class="leg-feed-age mono">' + esc(pjmH.text) + '</span></div>' +
+          '</div>';
+      }
+      noteHTML = '<div class="leg-note">Estimated CO2 from local generation.</div>' + feedsHTML;
     } else if (state.fillMode === "price") {
       const isKwh = state.priceUnit === "kwh";
       modeTitle = "WHOLESALE PRICE";
@@ -317,7 +332,22 @@
       swatchesHTML =
         '<div class="leg-row"><span class="leg-swatch" style="background:' + (isLight ? "#F8D5AB" : "#3F3E3E") + ';"></span>ELEVATED</div>' +
         '<div class="leg-row"><span class="leg-swatch leg-swatch-strain-high"></span>HIGH</div>';
-      noteHTML = '<div class="leg-note">Unstrained regions show base land. Strain stays in every region drawer.</div>';
+      const fr = currentFrame();
+      let feedsHTML = "";
+      if (!state.isReplay) {
+        const opRows = LANE_B_ORDER.map(rid => {
+          const h = getRegionFeedHealth(rid, "strain", fr);
+          const bCls = h.status === "ok" ? "tag-live" : "tag-stale";
+          return '<div class="leg-feed-row" data-feed-rid="' + rid + '" data-feed-status="' + h.status + '"><span class="leg-feed-name">' + esc(h.name) + '</span><span class="leg-feed-badge ' + bCls + '">' + esc(h.badge) + '</span><span class="leg-feed-age mono">' + esc(h.text) + '</span></div>';
+        }).join("");
+        const pjmH = getRegionFeedHealth("PJM", "strain", fr);
+        feedsHTML =
+          '<div class="leg-feeds" id="leg-feed-health">' +
+            opRows +
+            '<div class="leg-feed-pjm" data-feed-rid="PJM" data-feed-status="eia"><span class="leg-feed-name">PJM</span> <span class="leg-feed-age mono">' + esc(pjmH.text) + '</span></div>' +
+          '</div>';
+      }
+      noteHTML = '<div class="leg-note">Unstrained regions show base land. Strain stays in every region drawer.</div>' + feedsHTML;
     } else {
       modeTitle = "MAP FILL: OFF";
       noteHTML = '<div class="leg-note">No region fill</div>';
@@ -747,8 +777,9 @@
       return priceFillHex(m ? m.price_usd_mwh : null, isLight);
     }
     if (state.fillMode === "strain") {
-      if (rd && rd.strain === "high") return isLight ? "#E19238" : "#6F472E";
-      if (rd && rd.strain === "elevated") return isLight ? "#F8D5AB" : "#3F3E3E";
+      const ds = getRegionDemandAndStrain(rid, frame);
+      if (ds && ds.strain === "high") return isLight ? "#E19238" : "#6F472E";
+      if (ds && ds.strain === "elevated") return isLight ? "#F8D5AB" : "#3F3E3E";
       return baseLand;
     }
     return baseLand;
@@ -820,10 +851,10 @@
           const m = getRegionPrice(st.regionId);
           fill = fillForPrice(m ? m.price_usd_mwh : null, ctx, isLight);
         } else if (state.fillMode === "strain") {
-          const rd = frame && frame.regions ? frame.regions[st.regionId] : null;
-          if (rd && rd.strain === "high") {
+          const ds = getRegionDemandAndStrain(st.regionId, frame);
+          if (ds && ds.strain === "high") {
             fill = getHighStrainPattern(ctx, isLight);
-          } else if (rd && rd.strain === "elevated") {
+          } else if (ds && ds.strain === "elevated") {
             fill = isLight ? "#F8D5AB" : "#3F3E3E";
           }
         }
@@ -1140,7 +1171,8 @@
           const m = getRegionPrice(rid);
           valTxt = m ? fmtPrice(m.price_usd_mwh) : "NO DATA";
         } else if (state.fillMode === "strain") {
-          valTxt = rd && rd.demand_mw != null ? ((rd.demand_mw / 1000).toFixed(1) + " GW") : "—";
+          const ds = getRegionDemandAndStrain(rid, frame);
+          valTxt = ds && ds.demand_mw != null ? ((ds.demand_mw / 1000).toFixed(1) + " GW") : "—";
         }
 
         const regLbl = adaptiveLabelColors(regionBaseFillHex(rid, frame, isLight));
@@ -1161,8 +1193,9 @@
         }
 
         // Amber ELEVATED / HIGH badges ONLY in STRAIN mode (Decision 6)
-        if (state.fillMode === "strain" && rd && (rd.strain === "high" || rd.strain === "elevated")) {
-          const badgeTxt = rd.strain === "high" ? "HIGH" : "ELEVATED";
+        const dsBadge = state.fillMode === "strain" ? getRegionDemandAndStrain(rid, frame) : null;
+        if (state.fillMode === "strain" && dsBadge && (dsBadge.strain === "high" || dsBadge.strain === "elevated")) {
+          const badgeTxt = dsBadge.strain === "high" ? "HIGH" : "ELEVATED";
           ctx.font = "700 10px 'Roboto Mono', ui-monospace, monospace";
           const nameW = ctx.measureText(name).width;
           const bW = ctx.measureText(badgeTxt).width + 10;

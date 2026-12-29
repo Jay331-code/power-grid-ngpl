@@ -654,14 +654,20 @@
   }
 
   window.__APP__ = {
-    version: "1.3.2", setPriceUnit, fmtPrice, eiaKeyUI,
+    version: "1.4.0", setPriceUnit, fmtPrice, eiaKeyUI,
     state, cache, data,
     albers: NA_PROJ,
     magnification,
     netFlowClass,
+    LANE_B_ORDER,
+    LANE_B_OPERATORS,
+    getRegionDemandAndStrain,
     getRegionCarbon,
+    getRegionFeedHealth,
     getRegionPrice,
     getActiveFillFreshness,
+    fmtAgeShort,
+    pjmDelayInfo,
     setFillMode,
     setAutoRefresh,
     refreshLiveData,

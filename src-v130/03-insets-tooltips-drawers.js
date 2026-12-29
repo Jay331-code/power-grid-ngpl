@@ -328,11 +328,12 @@
         const c = getRegionCarbon(hit.regionId, fr);
         if (c) {
           const top3 = (c.byFuel || []).slice(0, 3).map(x => x.fuel + " " + Math.round(x.co2_g_kwh) + "g").join(", ");
-          const fTag = c.isOperator ? getLiveFreshness().tag : getEiaFreshness("other").tag;
+          const srcCls = c.isStale ? ' style="color:var(--stale);font-weight:700;"' : '';
+          const agePart = c.ageText && !c.pjmDelayLabel ? (' (' + c.ageText + ')') : '';
           html = '<div class="tt-layer">' + esc(rName) + ' · CARBON</div>' +
             '<div class="tt-title mono">' + Math.round(c.value) + ' g CO2/kWh</div>' +
-            '<div class="tt-sub mono">Top: ' + esc(top3 || "—") + (c.fallbackNote ? ' · ' + esc(c.fallbackNote) : '') + '</div>' +
-            '<div class="tt-sub mono">' + esc(c.source) + ' · ' + esc(fTag) + ' · ' + esc(c.tsCt || "") + '</div>';
+            '<div class="tt-sub mono">Top: ' + esc(top3 || "—") + '</div>' +
+            '<div class="tt-sub mono"' + srcCls + '>' + esc(c.sourceLabel || (c.source + ' · ' + (c.tsCt || ""))) + esc(agePart) + '</div>';
         } else {
           html = '<div class="tt-layer">' + esc(rName) + ' · CARBON</div><div class="tt-title">NO DATA</div>';
         }
@@ -351,12 +352,14 @@
           html = '<div class="tt-layer">' + esc(rName) + ' · PRICE</div><div class="tt-title">NO DATA</div><div class="tt-sub">' + esc(reason) + '</div>';
         }
       } else if (state.fillMode === "strain") {
-        const ef = getEiaFreshness("demand");
-        const stTxt = rd ? (rd.strain === "normal" ? "Normal" : rd.strain.toUpperCase()) : "NO DATA";
+        const ds = getRegionDemandAndStrain(hit.regionId, fr);
+        const stTxt = ds ? (ds.strain === "normal" ? "Normal" : ds.strain.toUpperCase()) : "NO DATA";
+        const srcCls = (ds && ds.isStale) ? ' style="color:var(--stale);font-weight:700;"' : '';
+        const agePart = (ds && ds.ageText && !ds.pjmDelayLabel) ? (' (' + ds.ageText + ')') : '';
         html = '<div class="tt-layer">' + esc(rName) + ' · STRAIN</div>' +
           '<div class="tt-title">' + esc(stTxt) + '</div>' +
-          '<div class="tt-sub mono">Demand: ' + fmtGW(rd && rd.demand_mw) + ' · Vs Forecast: ' + (rd && rd.vs_forecast_pct != null ? (rd.vs_forecast_pct >= 0 ? "+" : "") + rd.vs_forecast_pct + "%" : "—") + ' · 72h Peak: ' + (rd && rd.pct_of_72h_peak != null ? rd.pct_of_72h_peak + "%" : "—") + '</div>' +
-          '<div class="tt-sub mono">EIA-930 · ' + esc(ef.tag) + ' · ' + esc(ef.time) + '</div>';
+          '<div class="tt-sub mono">Demand: ' + fmtGW(ds && ds.demand_mw) + ' · Vs Forecast: ' + (ds && ds.vs_forecast_pct != null ? (ds.vs_forecast_pct >= 0 ? "+" : "") + ds.vs_forecast_pct + "%" : "—") + ' · 72h Peak: ' + (ds && ds.pct_of_72h_peak != null ? ds.pct_of_72h_peak + "%" : "—") + '</div>' +
+          '<div class="tt-sub mono"' + srcCls + '>' + esc((ds && ds.sourceLabel) || "EIA-930") + esc(agePart) + '</div>';
       }
     } else if (hit.type === "ca_market") {
       const m = getRegionPrice(hit.marketId);
@@ -443,15 +446,14 @@
       const meta = data.eia && data.eia.regions_meta ? data.eia.regions_meta[view.regionId] : { name: view.regionId, states: [] };
       const rd = fr && fr.regions ? fr.regions[view.regionId] : {};
       const liveM = data.live && data.live.markets ? data.live.markets[view.regionId] : null;
+      const ds = getRegionDemandAndStrain(view.regionId, fr);
       const carb = getRegionCarbon(view.regionId, fr);
       const cls = netFlowClass(rd);
       const icClass = cls === "EXPORTING" ? "export" : (cls === "IMPORTING" ? "import" : "");
 
       kind.textContent = "GRID REGION · " + esc(view.regionId);
-      const mixPct = (liveM && liveM.carbon && liveM.carbon.fuel_mix_pct && !state.isReplay)
-        ? liveM.carbon.fuel_mix_pct : (rd.fuel_mix_pct || {});
-      const mixSrc = (liveM && liveM.carbon && !state.isReplay)
-        ? (liveM.source + " · " + (liveM.fuel_ts_ct || "")) : ("EIA-930 · " + ((fr && fr.ts_ct) || ""));
+      const mixPct = (carb && carb.fuelMixPct) ? carb.fuelMixPct : (rd.fuel_mix_pct || {});
+      const mixSrc = carb ? (carb.sourceLabel || (carb.source + " · " + (carb.tsCt || ""))) : ("EIA-930 · " + ((fr && fr.ts_ct) || ""));
 
       const fuelRows = FUEL_ORDER.map(f => {
         const pct = mixPct[f] || 0;
@@ -467,8 +469,14 @@
 
       const priceVal = (liveM && liveM.price_usd_mwh != null && !state.isReplay)
         ? (fmtPrice(liveM.price_usd_mwh) + (state.priceUnit === "kwh" ? "/kWh" : "/MWh")) : 'NO DATA';
-      const opLoadVal = (liveM && liveM.load_mw != null && !state.isReplay)
-        ? (fmtNum(liveM.load_mw) + ' MW') : fmtGW(rd.demand_mw);
+      const opLoadVal = (ds && ds.demand_mw != null)
+        ? (ds.isOperator ? (fmtNum(ds.demand_mw) + ' MW') : fmtGW(ds.demand_mw)) : fmtGW(rd.demand_mw);
+      const effStrain = (ds && ds.strain) || rd.strain || "normal";
+      const effVsFc = (ds && ds.vs_forecast_pct != null) ? ds.vs_forecast_pct : rd.vs_forecast_pct;
+      const effPctPk = (ds && ds.pct_of_72h_peak != null) ? ds.pct_of_72h_peak : rd.pct_of_72h_peak;
+      const feedBadge = (ds && ds.isStale)
+        ? '<span class="tag tag-stale">' + esc(ds.statusTag || "STALE") + '</span>'
+        : (ds && ds.isOperator ? '<span class="tag tag-live">' + esc(ds.source + ' · ' + ds.intervalLabel) + '</span>' : '');
 
       content.innerHTML =
         '<div>' +
@@ -476,7 +484,8 @@
           '<div class="drawer-sub">' + esc((meta.states || []).join(", ")) + '</div>' +
           '<div class="drawer-badge-row">' +
             '<span class="tag ' + icClass + '">' + esc(cls || "NO DATA") + '</span>' +
-            (rd.strain && rd.strain !== "normal" ? '<span class="tag strain">' + esc(rd.strain.toUpperCase()) + ' STRAIN</span>' : '<span class="tag">NORMAL STRAIN</span>') +
+            (effStrain && effStrain !== "normal" ? '<span class="tag strain">' + esc(effStrain.toUpperCase()) + ' STRAIN</span>' : '<span class="tag">NORMAL STRAIN</span>') +
+            feedBadge +
           '</div>' +
         '</div>' +
         '<div class="stat-grid">' +
@@ -484,14 +493,15 @@
           '<div class="stat-card"><span class="micro-label">Net Interchange</span><span class="stat-val mono">' + fmtSignedMW(rd.net_interchange_mw) + '</span></div>' +
           '<div class="stat-card"><span class="micro-label">Wholesale Price</span><span class="stat-val mono">' + priceVal + '</span></div>' +
           '<div class="stat-card"><span class="micro-label">Est. Carbon</span><span class="stat-val mono">' + (carb ? Math.round(carb.value) + ' g/kWh' : 'NO DATA') + '</span></div>' +
-          '<div class="stat-card"><span class="micro-label">Vs Forecast (EIA)</span><span class="stat-val mono">' + (rd.vs_forecast_pct != null ? (rd.vs_forecast_pct >= 0 ? "+" : "") + rd.vs_forecast_pct + "%" : "—") + '</span></div>' +
-          '<div class="stat-card"><span class="micro-label">% of 72h Peak</span><span class="stat-val mono">' + (rd.pct_of_72h_peak != null ? rd.pct_of_72h_peak + "%" : "—") + '</span></div>' +
+          '<div class="stat-card"><span class="micro-label">Vs Forecast (EIA)</span><span class="stat-val mono">' + (effVsFc != null ? (effVsFc >= 0 ? "+" : "") + effVsFc + "%" : "—") + '</span></div>' +
+          '<div class="stat-card"><span class="micro-label">% of 72h Peak</span><span class="stat-val mono">' + (effPctPk != null ? effPctPk + "%" : "—") + '</span></div>' +
         '</div>' +
         '<div class="drawer-sec"><span class="micro-label">Generation Fuel Mix (' + esc(mixSrc) + ')</span>' + fuelRows + '</div>' +
         '<div class="drawer-sec"><span class="micro-label">Top Metered Neighbor Flows (EIA-930)</span>' + nbrRows + '</div>' +
         '<div class="source-note">' +
+          (ds ? ('Demand source: ' + esc(ds.sourceLabel) + (ds.ageText && !ds.pjmDelayLabel ? (' (' + esc(ds.ageText) + ')') : '') + '. ') : '') +
+          (carb ? ('Carbon source: ' + esc(carb.sourceLabel || carb.source) + '. ') : '') +
           (liveM && liveM.hub_label ? ('Price hub: ' + esc(liveM.hub_label) + (liveM.approximate_area ? ' (Approximate market area)' : '') + '. ') : '') +
-          (carb ? ('Carbon source: ' + esc(carb.source) + ' (' + esc(carb.tsCt || "") + '). ') : '') +
           esc(rd.spare_reserve_note || "") +
         '</div>';
 
@@ -610,14 +620,14 @@
       ).join("");
 
       content.innerHTML =
-        '<div><div class="drawer-title">Public Data Sources (v1.3.2)</div><div class="drawer-sub">100% real public feeds &middot; on-demand refresh only &middot; zero invented values</div></div>' +
+        '<div><div class="drawer-title">Public Data Sources (v1.4.0)</div><div class="drawer-sub">100% real public feeds &middot; on-demand refresh only &middot; zero invented values</div></div>' +
         '<div class="drawer-sec">' + listHTML + '</div>' +
         '<div class="drawer-sec">' +
           '<span class="micro-label">METHOD</span>' +
           '<div class="source-note" style="border-top:none;padding-top:0;">' +
             '<strong>Balanced band:</strong> Net interchange within 5% of regional demand counts as BALANCED; above +5% is EXPORTING, below &minus;5% is IMPORTING.<br/><br/>' +
             '<strong>Price hubs (USD/MWh):</strong> ERCOT HB_HUBAVG, CAISO TH_SP15_GEN-APND, MISO INDIANA.HUB (approx. area), SPP SPPSOUTH_HUB (approx. area), NYISO N.Y.C. (Zone J), ISO-NE .H.INTERNAL_HUB, PJM WESTERN HUB (approx. area; requires PJM_API_KEY), IESO ONZP (Ontario, converted from CAD via Bank of Canada FXCADUSD), AESO Pool Price (Alberta; requires AESO_API_KEY).<br/><br/>' +
-            '<strong>Estimated Carbon (g CO2/kWh):</strong> Direct local generation CO2 divided by total positive generation for the same region and interval (excludes imported electricity). Uses CAISO, PJM, MISO, ISO-NE, and NYISO operator fuel mix when newer and complete; ERCOT, SPP, and unavailable feeds use hourly EIA-930 CO2 by fuel. Emission factors: ' + esc((data.eia && data.eia.emission_factors_source) || "U.S. EIA direct combustion factors") + '.' +
+            '<strong>Live 5-min Operator Feeds (Lane B) &amp; PJM EIA-930 (Lane A):</strong> ERCOT, CAISO, MISO, SPP, NYISO, and ISO-NE pull keyless public 5-minute demand and fuel mix via the helper for live Strain and Carbon &ldquo;now&rdquo; (each feed fails independently to last-good or EIA-930 with a STALE label; replay stays hourly EIA-930). PJM and the six non-operator regions use EIA-930 (PJM demand ~1&ndash;2 h behind, fuel mix up to ~1 day behind). Emission factors: ' + esc((data.eia && data.eia.emission_factors_source) || "U.S. EIA direct combustion factors") + '.' +
           '</div>' +
         '</div>';
     } else if (view.type === "mismatch") {

@@ -142,7 +142,13 @@
     { id: "exp3", cls: "EXPORTING", label: ">30",   row: 0, darkHex: "#5B8DF0", lightHex: "#3F6FDC" },
   ];
 
-  const OPERATOR_CARBON_ALLOWED = new Set(["CISO", "PJM", "MISO", "ISNE", "NYIS"]);
+  const LANE_B_ORDER = ["ERCO", "CISO", "MISO", "SWPP", "NYIS", "ISNE"];
+  const LANE_B_OPERATORS = new Set(LANE_B_ORDER);
+  const LANE_B_NAMES = { ERCO: "ERCOT", CISO: "CAISO", MISO: "MISO", SWPP: "SPP", NYIS: "NYISO", ISNE: "ISO-NE" };
+  const OPERATOR_CARBON_ALLOWED = new Set(LANE_B_ORDER);
+  const STALE_THRESH_OP_FEED_MIN = 30;
+  const LS_KEY_OP_LAST_GOOD = "pg_ngpl_v140_op_last_good";
+  const PJM_DELAY_LABEL = "EIA-930 · about 1–2 h behind (fuel mix up to about 1 day)";
   const CANADIAN_PRICE_PROVS = {
     "Ontario": { id: "IESO", name: "IESO (Ontario)", centroid: [-85.0, 50.0] },
     "Alberta": { id: "AESO", name: "AESO (Alberta)", centroid: [-115.0, 54.5] },
@@ -524,6 +530,44 @@
       return iso;
     }
   }
+  function fmtCTTimeFromISO(iso) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    try {
+      const s = d.toLocaleString("en-US", {
+        timeZone: "America/Chicago",
+        hour: "numeric", minute: "2-digit", hour12: true,
+      });
+      return s + " CT";
+    } catch (_) {
+      return fmtCTFromISO(iso);
+    }
+  }
+  function fmtAgeShort(iso) {
+    const mins = ageMinutes(iso);
+    if (!isFinite(mins)) return null;
+    if (mins < 1) return "<1m old";
+    if (mins < 60) return Math.round(mins) + "m old";
+    const hrs = mins / 60;
+    if (hrs < 48) {
+      const h = Math.floor(hrs);
+      const m = Math.round(mins - h * 60);
+      return m > 0 ? (h + "h " + m + "m old") : (h + "h old");
+    }
+    return Math.round(hrs / 24) + "d old";
+  }
+  function pjmDelayInfo(frame) {
+    const tsUtc = frame && frame.ts_utc ? frame.ts_utc : null;
+    const measuredAge = fmtAgeShort(tsUtc);
+    const tsCt = fmtCTFromISO(tsUtc) || (frame && frame.ts_ct) || "";
+    return {
+      label: PJM_DELAY_LABEL,
+      measuredAge: measuredAge || "",
+      tsCt,
+      fullText: PJM_DELAY_LABEL + (measuredAge ? (" · measured " + measuredAge) : ""),
+    };
+  }
   function parseEIAFrameDate(fr) {
     if (!fr || !fr.ts_utc) return null;
     const d = new Date(fr.ts_utc);
@@ -553,40 +597,308 @@
     return data.eia.frames[Math.min(state.frameIdx, data.eia.frames.length - 1)];
   }
 
-  // Spec Item B: Carbon intensity per region (operator for CAISO/PJM/MISO/ISNE/NYIS if newer & not replay; else EIA-930)
-  function getRegionCarbon(rid, frame) {
-    const rd = frame && frame.regions ? frame.regions[rid] : null;
-    const eiaDate = parseEIAFrameDate(frame);
-    if (!state.isReplay && OPERATOR_CARBON_ALLOWED.has(rid) && data.live && data.live.markets && data.live.markets[rid]) {
-      const m = data.live.markets[rid];
-      if (m.carbon && m.carbon.carbon_g_kwh != null && m.fuel_ts_utc) {
-        const opDate = new Date(m.fuel_ts_utc);
-        if (!isNaN(opDate.getTime()) && (!eiaDate || opDate.getTime() > eiaDate.getTime())) {
-          return {
-            value: m.carbon.carbon_g_kwh,
-            byFuel: m.carbon.by_fuel || [],
-            source: m.source || ("gridstatus · " + m.name),
-            isOperator: true,
-            tsUtc: m.fuel_ts_utc,
-            tsCt: m.fuel_ts_ct || fmtCTFromISO(m.fuel_ts_utc),
-            fallbackNote: null,
-          };
-        }
+  // Per-region last-good operator cache (Lane B Condition 4: isolated per-feed fallback)
+  let opLastGood = (function() {
+    try {
+      const raw = localStorage.getItem(LS_KEY_OP_LAST_GOOD);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) { return {}; }
+  })();
+
+  function recordOpLastGood(live) {
+    if (!live || !live.markets) return;
+    let changed = false;
+    for (const rid of LANE_B_ORDER) {
+      const m = live.markets[rid];
+      if (!m) continue;
+      if (!opLastGood[rid]) opLastGood[rid] = {};
+      if (m.load_mw != null && m.load_mw > 0 && m.load_ts_utc && m.load_status !== "error" && ageMinutes(m.load_ts_utc) <= STALE_THRESH_OP_FEED_MIN) {
+        opLastGood[rid].load = {
+          load_mw: m.load_mw,
+          load_ts_utc: m.load_ts_utc,
+          load_ts_ct: m.load_ts_ct || fmtCTFromISO(m.load_ts_utc),
+          load_ts_ct_time: m.load_ts_ct_time || fmtCTTimeFromISO(m.load_ts_utc),
+          name: m.name || LANE_B_NAMES[rid] || rid,
+          interval_label: m.interval_label || "5-min",
+          source: m.source || ("gridstatus · " + (m.name || rid)),
+        };
+        changed = true;
+      }
+      if (m.carbon && m.carbon.carbon_g_kwh != null && m.fuel_ts_utc && m.fuel_status !== "error" && ageMinutes(m.fuel_ts_utc) <= STALE_THRESH_OP_FEED_MIN) {
+        opLastGood[rid].fuel = {
+          carbon: m.carbon,
+          fuel_ts_utc: m.fuel_ts_utc,
+          fuel_ts_ct: m.fuel_ts_ct || fmtCTFromISO(m.fuel_ts_utc),
+          fuel_ts_ct_time: m.fuel_ts_ct_time || fmtCTTimeFromISO(m.fuel_ts_utc),
+          name: m.name || LANE_B_NAMES[rid] || rid,
+          interval_label: m.interval_label || "5-min",
+          source: m.source || ("gridstatus · " + (m.name || rid)),
+        };
+        changed = true;
       }
     }
+    if (changed) {
+      try { localStorage.setItem(LS_KEY_OP_LAST_GOOD, JSON.stringify(opLastGood)); } catch (_) {}
+    }
+  }
+
+  function classifyLiveStrain(demand, forecast, p72) {
+    const ratioFc = forecast > 0 ? (demand / forecast) : 0.0;
+    const ratioPk = p72 > 0 ? (demand / p72) : 0.0;
+    if (ratioFc >= 1.05 || ratioPk >= 0.96) return "high";
+    if (ratioFc >= 1.015 || ratioPk >= 0.90) return "elevated";
+    return "normal";
+  }
+
+  function region72hPeak(rid) {
+    let peak = 0;
+    const frames = (data.eia && data.eia.frames) || [];
+    for (let i = 0; i < frames.length; i++) {
+      const r = frames[i] && frames[i].regions && frames[i].regions[rid];
+      if (r && r.demand_mw > peak) peak = r.demand_mw;
+    }
+    return peak;
+  }
+
+  // Plan v2.1: Demand & Strain per region (Lane B 6 operators 5-min for "now", Lane A PJM via EIA-930, replay stays hourly EIA)
+  function getRegionDemandAndStrain(rid, frame) {
+    const rd = frame && frame.regions ? frame.regions[rid] : null;
+    if (!state.isReplay && LANE_B_OPERATORS.has(rid)) {
+      const m = data.live && data.live.markets ? data.live.markets[rid] : null;
+      const opName = (m && m.name) || LANE_B_NAMES[rid] || rid;
+      const loadAge = m && m.load_ts_utc ? ageMinutes(m.load_ts_utc) : Infinity;
+      const loadFresh = !!(m && m.load_mw != null && m.load_mw > 0 && m.load_ts_utc && m.load_status !== "error" && loadAge <= STALE_THRESH_OP_FEED_MIN);
+      if (loadFresh) {
+        const fc = rd && rd.forecast_mw > 0 ? rd.forecast_mw : 0;
+        const p72 = Math.max(region72hPeak(rid), m.load_mw);
+        const vsFc = fc > 0 ? Math.round(((m.load_mw - fc) / fc) * 1000) / 10 : null;
+        const pctPk = p72 > 0 ? Math.round((m.load_mw / p72) * 1000) / 10 : null;
+        const tsTime = m.load_ts_ct_time || fmtCTTimeFromISO(m.load_ts_utc);
+        return {
+          demand_mw: m.load_mw,
+          forecast_mw: fc || null,
+          vs_forecast_pct: vsFc,
+          pct_of_72h_peak: pctPk,
+          strain: classifyLiveStrain(m.load_mw, fc, p72),
+          source: opName,
+          intervalLabel: m.interval_label || "5-min",
+          sourceLabel: opName + " · " + (m.interval_label || "5-min") + " · " + (tsTime || ""),
+          isOperator: true,
+          isStale: false,
+          fallbackKind: null,
+          statusTag: "LIVE",
+          tsUtc: m.load_ts_utc,
+          tsCt: tsTime,
+          tsCtFull: m.load_ts_ct || fmtCTFromISO(m.load_ts_utc),
+          ageMin: Math.round(loadAge * 10) / 10,
+          ageText: fmtAgeShort(m.load_ts_utc),
+          pjmDelayLabel: null,
+          reason: null,
+        };
+      }
+      // Per-feed fallback: last-good operator data first, then EIA-930 (both labeled amber STALE)
+      const lg = opLastGood[rid] && opLastGood[rid].load;
+      if (lg && lg.load_mw > 0) {
+        const fc = rd && rd.forecast_mw > 0 ? rd.forecast_mw : 0;
+        const p72 = Math.max(region72hPeak(rid), lg.load_mw);
+        const vsFc = fc > 0 ? Math.round(((lg.load_mw - fc) / fc) * 1000) / 10 : null;
+        const pctPk = p72 > 0 ? Math.round((lg.load_mw / p72) * 1000) / 10 : null;
+        const tsTime = lg.load_ts_ct_time || fmtCTTimeFromISO(lg.load_ts_utc);
+        return {
+          demand_mw: lg.load_mw,
+          forecast_mw: fc || null,
+          vs_forecast_pct: vsFc,
+          pct_of_72h_peak: pctPk,
+          strain: classifyLiveStrain(lg.load_mw, fc, p72),
+          source: opName,
+          intervalLabel: lg.interval_label || "5-min",
+          sourceLabel: opName + " · STALE · " + (tsTime || ""),
+          isOperator: true,
+          isStale: true,
+          fallbackKind: "last_good",
+          statusTag: "STALE",
+          tsUtc: lg.load_ts_utc,
+          tsCt: tsTime,
+          tsCtFull: lg.load_ts_ct || fmtCTFromISO(lg.load_ts_utc),
+          ageMin: Math.round(ageMinutes(lg.load_ts_utc) * 10) / 10,
+          ageText: fmtAgeShort(lg.load_ts_utc),
+          pjmDelayLabel: null,
+          reason: (m && (m.feed_reason || m.reason)) || (loadAge > STALE_THRESH_OP_FEED_MIN && isFinite(loadAge) ? ("Feed " + Math.round(loadAge) + "m old") : "Operator feed unavailable"),
+        };
+      }
+      if (rd) {
+        const tsCtFull = (frame && (fmtCTFromISO(frame.ts_utc) || frame.ts_ct)) || "";
+        return {
+          demand_mw: rd.demand_mw,
+          forecast_mw: rd.forecast_mw,
+          vs_forecast_pct: rd.vs_forecast_pct,
+          pct_of_72h_peak: rd.pct_of_72h_peak,
+          strain: rd.strain,
+          source: "EIA-930",
+          intervalLabel: "hourly",
+          sourceLabel: opName + " · STALE · EIA fallback · " + tsCtFull,
+          isOperator: false,
+          isStale: true,
+          fallbackKind: "eia_fallback",
+          statusTag: "STALE · EIA",
+          tsUtc: frame ? frame.ts_utc : null,
+          tsCt: tsCtFull,
+          tsCtFull,
+          ageMin: frame ? Math.round(ageMinutes(frame.ts_utc) * 10) / 10 : null,
+          ageText: frame ? fmtAgeShort(frame.ts_utc) : null,
+          pjmDelayLabel: null,
+          reason: (m && (m.feed_reason || m.reason)) || (loadAge > STALE_THRESH_OP_FEED_MIN && isFinite(loadAge) ? ("Feed " + Math.round(loadAge) + "m old") : "Operator feed unavailable"),
+        };
+      }
+      return null;
+    }
+    if (!rd) return null;
+    const tsCtFull = (frame && (fmtCTFromISO(frame.ts_utc) || frame.ts_ct)) || "";
+    const isPjm = rid === "PJM";
+    const pjm = isPjm ? pjmDelayInfo(frame) : null;
+    return {
+      demand_mw: rd.demand_mw,
+      forecast_mw: rd.forecast_mw,
+      vs_forecast_pct: rd.vs_forecast_pct,
+      pct_of_72h_peak: rd.pct_of_72h_peak,
+      strain: rd.strain,
+      source: "EIA-930",
+      intervalLabel: "hourly",
+      sourceLabel: isPjm ? ("PJM · " + pjm.fullText) : ("EIA-930 · " + tsCtFull),
+      isOperator: false,
+      isStale: false,
+      fallbackKind: null,
+      statusTag: state.isReplay ? "REPLAY" : "EIA-930",
+      tsUtc: frame ? frame.ts_utc : null,
+      tsCt: tsCtFull,
+      tsCtFull,
+      ageMin: frame ? Math.round(ageMinutes(frame.ts_utc) * 10) / 10 : null,
+      ageText: frame ? fmtAgeShort(frame.ts_utc) : null,
+      pjmDelayLabel: pjm ? pjm.label : null,
+      reason: null,
+    };
+  }
+
+  // Plan v2.1: Carbon & Fuel Mix per region (Lane B 6 operators 5-min for "now", Lane A PJM via EIA-930, replay stays hourly EIA)
+  function getRegionCarbon(rid, frame) {
+    const rd = frame && frame.regions ? frame.regions[rid] : null;
+    if (!state.isReplay && LANE_B_OPERATORS.has(rid)) {
+      const m = data.live && data.live.markets ? data.live.markets[rid] : null;
+      const opName = (m && m.name) || LANE_B_NAMES[rid] || rid;
+      const fuelAge = m && m.fuel_ts_utc ? ageMinutes(m.fuel_ts_utc) : Infinity;
+      const fuelFresh = !!(m && m.carbon && m.carbon.carbon_g_kwh != null && m.fuel_ts_utc && m.fuel_status !== "error" && fuelAge <= STALE_THRESH_OP_FEED_MIN);
+      if (fuelFresh) {
+        const tsTime = m.fuel_ts_ct_time || fmtCTTimeFromISO(m.fuel_ts_utc);
+        return {
+          value: m.carbon.carbon_g_kwh,
+          byFuel: m.carbon.by_fuel || [],
+          fuelMixPct: m.carbon.fuel_mix_pct || null,
+          source: opName + " · " + (m.interval_label || "5-min"),
+          sourceLabel: opName + " · " + (m.interval_label || "5-min") + " · " + (tsTime || ""),
+          isOperator: true,
+          isStale: false,
+          fallbackKind: null,
+          statusTag: "LIVE",
+          tsUtc: m.fuel_ts_utc,
+          tsCt: tsTime,
+          tsCtFull: m.fuel_ts_ct || fmtCTFromISO(m.fuel_ts_utc),
+          ageMin: Math.round(fuelAge * 10) / 10,
+          ageText: fmtAgeShort(m.fuel_ts_utc),
+          fallbackNote: null,
+          pjmDelayLabel: null,
+        };
+      }
+      // Per-feed fallback: last-good operator fuel mix first, then EIA-930 (both labeled amber STALE)
+      const lg = opLastGood[rid] && opLastGood[rid].fuel;
+      if (lg && lg.carbon && lg.carbon.carbon_g_kwh != null) {
+        const tsTime = lg.fuel_ts_ct_time || fmtCTTimeFromISO(lg.fuel_ts_utc);
+        return {
+          value: lg.carbon.carbon_g_kwh,
+          byFuel: lg.carbon.by_fuel || [],
+          fuelMixPct: lg.carbon.fuel_mix_pct || null,
+          source: opName + " · STALE",
+          sourceLabel: opName + " · STALE · " + (tsTime || ""),
+          isOperator: true,
+          isStale: true,
+          fallbackKind: "last_good",
+          statusTag: "STALE",
+          tsUtc: lg.fuel_ts_utc,
+          tsCt: tsTime,
+          tsCtFull: lg.fuel_ts_ct || fmtCTFromISO(lg.fuel_ts_utc),
+          ageMin: Math.round(ageMinutes(lg.fuel_ts_utc) * 10) / 10,
+          ageText: fmtAgeShort(lg.fuel_ts_utc),
+          fallbackNote: "STALE (last good)",
+          pjmDelayLabel: null,
+        };
+      }
+      if (rd && rd.carbon_g_kwh != null) {
+        const tsCtFull = fmtCTFromISO(frame.ts_utc) || frame.ts_ct;
+        return {
+          value: rd.carbon_g_kwh,
+          byFuel: rd.carbon_by_fuel || [],
+          fuelMixPct: rd.fuel_mix_pct || null,
+          source: "EIA-930",
+          sourceLabel: opName + " · STALE · EIA fallback · " + tsCtFull,
+          isOperator: false,
+          isStale: true,
+          fallbackKind: "eia_fallback",
+          statusTag: "STALE · EIA",
+          tsUtc: frame.ts_utc,
+          tsCt: tsCtFull,
+          tsCtFull,
+          ageMin: Math.round(ageMinutes(frame.ts_utc) * 10) / 10,
+          ageText: fmtAgeShort(frame.ts_utc),
+          fallbackNote: "STALE · EIA fallback",
+          pjmDelayLabel: null,
+        };
+      }
+      return null;
+    }
     if (rd && rd.carbon_g_kwh != null) {
-      const isOpEligible = OPERATOR_CARBON_ALLOWED.has(rid);
+      const tsCtFull = fmtCTFromISO(frame.ts_utc) || frame.ts_ct;
+      const isPjm = rid === "PJM";
+      const pjm = isPjm ? pjmDelayInfo(frame) : null;
       return {
         value: rd.carbon_g_kwh,
         byFuel: rd.carbon_by_fuel || [],
+        fuelMixPct: rd.fuel_mix_pct || null,
         source: "EIA-930",
+        sourceLabel: isPjm ? ("PJM · " + pjm.fullText) : ("EIA-930 · " + tsCtFull),
         isOperator: false,
+        isStale: false,
+        fallbackKind: null,
+        statusTag: state.isReplay ? "REPLAY" : "EIA-930",
         tsUtc: frame.ts_utc,
-        tsCt: fmtCTFromISO(frame.ts_utc) || frame.ts_ct,
-        fallbackNote: isOpEligible ? "EIA fallback" : null,
+        tsCt: tsCtFull,
+        tsCtFull,
+        ageMin: Math.round(ageMinutes(frame.ts_utc) * 10) / 10,
+        ageText: fmtAgeShort(frame.ts_utc),
+        fallbackNote: null,
+        pjmDelayLabel: pjm ? pjm.label : null,
       };
     }
     return null;
+  }
+
+  function getRegionFeedHealth(rid, mode, frame) {
+    const info = mode === "carbon" ? getRegionCarbon(rid, frame) : getRegionDemandAndStrain(rid, frame);
+    const name = LANE_B_NAMES[rid] || (rid === "PJM" ? "PJM" : rid);
+    if (!info) return { rid, name, status: "stale", badge: "NO DATA", text: "Unavailable", isStale: true };
+    if (rid === "PJM") {
+      const pjm = pjmDelayInfo(frame);
+      return { rid, name: "PJM", status: "eia", badge: "EIA-930", text: pjm.fullText, isStale: false };
+    }
+    if (info.isOperator && !info.isStale) {
+      return { rid, name, status: "ok", badge: "5-min", text: (info.tsCt || "") + (info.ageText ? (" · " + info.ageText) : ""), isStale: false };
+    }
+    return {
+      rid,
+      name,
+      status: "stale",
+      badge: info.fallbackKind === "eia_fallback" ? "STALE · EIA" : "STALE",
+      text: info.fallbackKind === "eia_fallback" ? "EIA fallback" : (info.tsCt || "last good"),
+      isStale: true,
+    };
   }
 
   // Spec Item A: Wholesale price per region (USD/MWh; CAD converted via Bank of Canada FXCADUSD)
@@ -674,24 +986,26 @@
       return { tag: "REPLAY", cls: "tag-replay", time: fr ? (fmtCTFromISO(fr.ts_utc) || fr.ts_ct) : "", stale: false };
     }
     if (state.fillMode === "price") return getLiveFreshness();
-    if (state.fillMode === "carbon") {
-      const liveF = getLiveFreshness();
-      const eiaF = getEiaFreshness("other");
-      const hasOpCarbon = data.live && data.live.markets &&
-        Array.from(OPERATOR_CARBON_ALLOWED).some(r => data.live.markets[r] && data.live.markets[r].carbon);
-      if (hasOpCarbon && data.eia) {
-        const anyStale = liveF.stale || eiaF.stale;
+    if (state.fillMode === "carbon" || state.fillMode === "strain") {
+      const fr = currentFrame();
+      const eiaF = getEiaFreshness(state.fillMode === "strain" ? "demand" : "other");
+      const liveCount = LANE_B_ORDER.filter(r => {
+        const h = getRegionFeedHealth(r, state.fillMode, fr);
+        return h.status === "ok";
+      }).length;
+      if (liveCount > 0 && data.eia) {
+        const eiaPart = eiaF.isFallback ? "EIA: bulk fallback, ~24 h behind" : ("EIA " + eiaF.time);
         return {
-          tag: anyStale ? "STALE" : "MIXED SOURCES",
-          cls: anyStale ? "tag-stale" : "tag-mixed",
-          time: liveF.time + " · " + (eiaF.isFallback ? "EIA: bulk fallback, ~24 h behind" : ("EIA " + eiaF.time)),
-          stale: anyStale,
+          tag: "MIXED SOURCES",
+          cls: "tag-mixed",
+          time: liveCount + "/6 ISOs 5-min · PJM & 6 regions " + eiaPart,
+          stale: false,
         };
       }
       return eiaF;
     }
-    // net_flow or strain -> EIA-930
-    return getEiaFreshness(state.fillMode === "strain" ? "demand" : "other");
+    // net_flow -> EIA-930
+    return getEiaFreshness("other");
   }
 
   function pairKey(a, b) { return a < b ? a + "|" + b : b + "|" + a; }
@@ -935,6 +1249,7 @@
       const live = await fetchFreshJSON(helperUrl);
       if (!live || !live.markets) throw new Error("Malformed live payload");
       data.live = live;
+      recordOpLastGood(live);
       state.liveFetchFailed = false;
       state.liveFetchError = null;
       saveJSON(LS_KEY_LIVE, live);

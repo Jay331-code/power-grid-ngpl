@@ -1,0 +1,879 @@
+{
+  "schema_version": "1.3.0",
+  "fetched_utc": "2026-12-29T02:22:55.117829+00:00",
+  "fetched_ct": "Dec 28, 8:22 PM CT",
+  "elapsed_s": 8.18,
+  "eia_api_key_configured": false,
+  "emission_factors": {
+    "Coal": 1025.0,
+    "Natural Gas": 440.0,
+    "Oil": 1107.0,
+    "Other": 450.0,
+    "Nuclear": 0.0,
+    "Hydro": 0.0,
+    "Wind": 0.0,
+    "Solar": 0.0,
+    "Storage": 0.0
+  },
+  "emission_factors_source": "U.S. EIA direct combustion factors (Coal 1,025; Natural Gas 440; Oil/Petroleum 1,107; Other residual 450; Nuclear/Hydro/Wind/Solar/Storage 0 g CO2/kWh)",
+  "fx_cad_usd": {
+    "status": "ok",
+    "pair": "USD per CAD",
+    "rate_usd_per_cad": 0.6974,
+    "date": "2026-12-24",
+    "stale": false,
+    "history": [
+      {
+        "date": "2026-12-04",
+        "rate_usd_per_cad": 0.7036
+      },
+      {
+        "date": "2026-12-07",
+        "rate_usd_per_cad": 0.7023
+      },
+      {
+        "date": "2026-12-08",
+        "rate_usd_per_cad": 0.7015
+      },
+      {
+        "date": "2026-12-09",
+        "rate_usd_per_cad": 0.6999
+      },
+      {
+        "date": "2026-12-10",
+        "rate_usd_per_cad": 0.6955
+      },
+      {
+        "date": "2026-12-11",
+        "rate_usd_per_cad": 0.6958
+      },
+      {
+        "date": "2026-12-14",
+        "rate_usd_per_cad": 0.6931
+      },
+      {
+        "date": "2026-12-15",
+        "rate_usd_per_cad": 0.6939
+      },
+      {
+        "date": "2026-12-16",
+        "rate_usd_per_cad": 0.6911
+      },
+      {
+        "date": "2026-12-17",
+        "rate_usd_per_cad": 0.6921
+      },
+      {
+        "date": "2026-12-18",
+        "rate_usd_per_cad": 0.6932
+      },
+      {
+        "date": "2026-12-21",
+        "rate_usd_per_cad": 0.6947
+      },
+      {
+        "date": "2026-12-22",
+        "rate_usd_per_cad": 0.697
+      },
+      {
+        "date": "2026-12-23",
+        "rate_usd_per_cad": 0.6956
+      },
+      {
+        "date": "2026-12-24",
+        "rate_usd_per_cad": 0.6974
+      }
+    ],
+    "source": "Bank of Canada Valet API (FXCADUSD)",
+    "source_url": "https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/",
+    "fetched_utc": "2026-12-29T02:22:46.941145+00:00",
+    "fetched_ct": "Dec 28, 8:22 PM CT"
+  },
+  "markets_with_price": [
+    "CISO",
+    "ERCO",
+    "IESO",
+    "ISNE",
+    "MISO",
+    "NYIS",
+    "SWPP"
+  ],
+  "markets": {
+    "PJM": {
+      "id": "PJM",
+      "name": "PJM",
+      "source": "gridstatus \u00b7 PJM",
+      "currency": "USD",
+      "hub_label": "PJM Western Hub (WESTERN HUB)",
+      "approximate_area": true,
+      "status": "no_key",
+      "reason": "Requires free PJM Data Miner 2 API key (PJM_API_KEY env var on helper host)",
+      "fetched_utc": "2026-12-29T02:22:47.560310+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": null,
+      "price_native": null,
+      "price_location": null,
+      "price_ts_utc": null,
+      "price_ts_ct": null,
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": null,
+      "load_ts_utc": null,
+      "load_ts_ct": null,
+      "fuel_mix": null,
+      "fuel_ts_utc": null,
+      "fuel_ts_ct": null,
+      "carbon": null,
+      "operator_carbon_allowed": true
+    },
+    "MISO": {
+      "id": "MISO",
+      "name": "MISO",
+      "source": "gridstatus \u00b7 MISO",
+      "currency": "USD",
+      "hub_label": "MISO Indiana Hub (INDIANA.HUB)",
+      "approximate_area": true,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.547694+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 34.28,
+      "price_native": 34.28,
+      "price_location": "INDIANA.HUB",
+      "price_ts_utc": "2026-12-29T02:10:00+00:00",
+      "price_ts_ct": "Dec 28, 8:10 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 82314.0,
+      "load_ts_utc": "2026-12-29T02:15:00+00:00",
+      "load_ts_ct": "Dec 28, 8:15 PM CT",
+      "fuel_mix": {
+        "Storage": 62.0,
+        "Coal": 25942.0,
+        "Natural Gas": 35118.0,
+        "Nuclear": 10838.0,
+        "Other": 1790.0,
+        "Solar": 0.0,
+        "Wind": 4823.0
+      },
+      "fuel_ts_utc": "2026-12-29T02:15:00+00:00",
+      "fuel_ts_ct": "Dec 28, 8:15 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 545.3,
+        "total_gen_mw": 78573.0,
+        "by_fuel": [
+          {
+            "fuel": "Coal",
+            "raw_fuel": "Coal",
+            "mw": 25942.0,
+            "share_pct": 33.0,
+            "ef_g_kwh": 1025.0,
+            "co2_g_kwh": 338.4
+          },
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 35118.0,
+            "share_pct": 44.7,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 196.7
+          },
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 1790.0,
+            "share_pct": 2.3,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 10.3
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 10838.0,
+            "share_pct": 13.8,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 4823.0,
+            "share_pct": 6.1,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Storage",
+            "raw_fuel": "Storage",
+            "mw": 62.0,
+            "share_pct": 0.1,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 0.0,
+          "Storage": 0.1,
+          "Natural Gas": 44.7,
+          "Other": 2.3,
+          "Wind": 6.1,
+          "Nuclear": 13.8,
+          "Solar": 0.0,
+          "Coal": 33.0
+        }
+      },
+      "operator_carbon_allowed": true
+    },
+    "AESO": {
+      "id": "AESO",
+      "name": "AESO",
+      "source": "gridstatus \u00b7 AESO",
+      "currency": "CAD",
+      "hub_label": "AESO System Pool Price",
+      "approximate_area": false,
+      "status": "no_key",
+      "reason": "Requires free AESO API key (AESO_API_KEY env var on helper host)",
+      "fetched_utc": "2026-12-29T02:22:49.047376+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": null,
+      "price_native": null,
+      "price_location": null,
+      "price_ts_utc": null,
+      "price_ts_ct": null,
+      "fx_converted": true,
+      "fx_rate_usd_per_cad": 0.6974,
+      "fx_date": "2026-12-24",
+      "fx_stale": false,
+      "load_mw": null,
+      "load_ts_utc": null,
+      "load_ts_ct": null,
+      "fuel_mix": null,
+      "fuel_ts_utc": null,
+      "fuel_ts_ct": null,
+      "carbon": null,
+      "operator_carbon_allowed": false
+    },
+    "NYIS": {
+      "id": "NYIS",
+      "name": "NYISO",
+      "source": "gridstatus \u00b7 NYISO",
+      "currency": "USD",
+      "hub_label": "NYISO Zone J \u2014 N.Y.C.",
+      "approximate_area": false,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.550146+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 38.6,
+      "price_native": 38.6,
+      "price_location": "N.Y.C.",
+      "price_ts_utc": "2026-12-29T02:20:00+00:00",
+      "price_ts_ct": "Dec 28, 8:20 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 18422.1,
+      "load_ts_utc": "2026-12-29T02:05:00+00:00",
+      "load_ts_ct": "Dec 28, 8:05 PM CT",
+      "fuel_mix": {
+        "Other": 4243.0,
+        "Hydro": 3283.0,
+        "Natural Gas": 3956.0,
+        "Nuclear": 3349.0,
+        "Wind": 1429.0
+      },
+      "fuel_ts_utc": "2026-12-29T02:05:00+00:00",
+      "fuel_ts_ct": "Dec 28, 8:05 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 224.5,
+        "total_gen_mw": 16260.0,
+        "by_fuel": [
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 4243.0,
+            "share_pct": 26.1,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 117.4
+          },
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 3956.0,
+            "share_pct": 24.3,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 107.1
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 3349.0,
+            "share_pct": 20.6,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 3283.0,
+            "share_pct": 20.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 1429.0,
+            "share_pct": 8.8,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 20.2,
+          "Storage": 0.0,
+          "Natural Gas": 24.3,
+          "Other": 26.1,
+          "Wind": 8.8,
+          "Nuclear": 20.6,
+          "Solar": 0.0,
+          "Coal": 0.0
+        }
+      },
+      "operator_carbon_allowed": true
+    },
+    "IESO": {
+      "id": "IESO",
+      "name": "IESO",
+      "source": "gridstatus \u00b7 IESO",
+      "currency": "CAD",
+      "hub_label": "IESO Ontario Zonal Price (ONZP)",
+      "approximate_area": false,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.560414+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 21.94,
+      "price_native": 31.46,
+      "price_location": "ONZP",
+      "price_ts_utc": "2026-12-29T02:20:00+00:00",
+      "price_ts_ct": "Dec 28, 8:20 PM CT",
+      "fx_converted": true,
+      "fx_rate_usd_per_cad": 0.6974,
+      "fx_date": "2026-12-24",
+      "fx_stale": false,
+      "load_mw": 16916.7,
+      "load_ts_utc": "2026-12-29T02:20:00+00:00",
+      "load_ts_ct": "Dec 28, 8:20 PM CT",
+      "fuel_mix": {
+        "Other": 63.0,
+        "Natural Gas": 3150.0,
+        "Hydro": 5764.0,
+        "Nuclear": 7489.0,
+        "Solar": 0.0,
+        "Wind": 2646.0
+      },
+      "fuel_ts_utc": "2026-12-29T01:00:00+00:00",
+      "fuel_ts_ct": "Dec 28, 7:00 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 74.0,
+        "total_gen_mw": 19112.0,
+        "by_fuel": [
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 3150.0,
+            "share_pct": 16.5,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 72.5
+          },
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 63.0,
+            "share_pct": 0.3,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 1.5
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 7489.0,
+            "share_pct": 39.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 5764.0,
+            "share_pct": 30.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 2646.0,
+            "share_pct": 13.8,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 30.2,
+          "Storage": 0.0,
+          "Natural Gas": 16.5,
+          "Other": 0.3,
+          "Wind": 13.8,
+          "Nuclear": 39.2,
+          "Solar": 0.0,
+          "Coal": 0.0
+        }
+      },
+      "operator_carbon_allowed": false
+    },
+    "SWPP": {
+      "id": "SWPP",
+      "name": "SPP",
+      "source": "gridstatus \u00b7 SPP",
+      "currency": "USD",
+      "hub_label": "SPP South Hub (SPPSOUTH_HUB)",
+      "approximate_area": true,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.547391+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 36.61,
+      "price_native": 36.61,
+      "price_location": "SPPSOUTH_HUB",
+      "price_ts_utc": "2026-12-29T02:20:00+00:00",
+      "price_ts_ct": "Dec 28, 8:20 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 39126.0,
+      "load_ts_utc": "2026-12-29T02:15:00+00:00",
+      "load_ts_ct": "Dec 28, 8:15 PM CT",
+      "fuel_mix": {
+        "Coal": 10183.3,
+        "Oil": 0.0,
+        "Hydro": 1781.5,
+        "Natural Gas": 16713.4,
+        "Nuclear": 2036.1,
+        "Solar": 38.4,
+        "Other": 79.1,
+        "Wind": 7536.7,
+        "Storage": 725.5
+      },
+      "fuel_ts_utc": "2026-12-29T02:20:00+00:00",
+      "fuel_ts_ct": "Dec 28, 8:20 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 456.0,
+        "total_gen_mw": 39094.0,
+        "by_fuel": [
+          {
+            "fuel": "Coal",
+            "raw_fuel": "Coal",
+            "mw": 10183.3,
+            "share_pct": 26.0,
+            "ef_g_kwh": 1025.0,
+            "co2_g_kwh": 267.0
+          },
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 16713.4,
+            "share_pct": 42.8,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 188.1
+          },
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 79.1,
+            "share_pct": 0.2,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 0.9
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 7536.7,
+            "share_pct": 19.3,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 2036.1,
+            "share_pct": 5.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 1781.5,
+            "share_pct": 4.6,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Storage",
+            "raw_fuel": "Storage",
+            "mw": 725.5,
+            "share_pct": 1.9,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Solar",
+            "raw_fuel": "Solar",
+            "mw": 38.4,
+            "share_pct": 0.1,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 4.6,
+          "Storage": 1.9,
+          "Natural Gas": 42.8,
+          "Other": 0.2,
+          "Wind": 19.3,
+          "Nuclear": 5.2,
+          "Solar": 0.1,
+          "Coal": 26.0
+        }
+      },
+      "operator_carbon_allowed": false
+    },
+    "ERCO": {
+      "id": "ERCO",
+      "name": "ERCOT",
+      "source": "gridstatus \u00b7 ERCOT",
+      "currency": "USD",
+      "hub_label": "ERCOT Hub Average (HB_HUBAVG)",
+      "approximate_area": false,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.545523+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 42.54,
+      "price_native": 42.54,
+      "price_location": "HB_HUBAVG",
+      "price_ts_utc": "2026-12-29T02:20:00+00:00",
+      "price_ts_ct": "Dec 28, 8:20 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 55852.0,
+      "load_ts_utc": "2026-12-29T02:15:00+00:00",
+      "load_ts_ct": "Dec 28, 8:15 PM CT",
+      "fuel_mix": {
+        "Coal": 8198.7,
+        "Hydro": 87.0,
+        "Nuclear": 5117.5,
+        "Storage": 3827.8,
+        "Solar": 0.1,
+        "Wind": 5467.7,
+        "Natural Gas": 33007.3,
+        "Other": 0.0
+      },
+      "fuel_ts_utc": "2026-12-29T02:20:00+00:00",
+      "fuel_ts_ct": "Dec 28, 8:20 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 411.6,
+        "total_gen_mw": 55706.2,
+        "by_fuel": [
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 33007.3,
+            "share_pct": 59.3,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 260.7
+          },
+          {
+            "fuel": "Coal",
+            "raw_fuel": "Coal",
+            "mw": 8198.7,
+            "share_pct": 14.7,
+            "ef_g_kwh": 1025.0,
+            "co2_g_kwh": 150.9
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 5467.7,
+            "share_pct": 9.8,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 5117.5,
+            "share_pct": 9.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Storage",
+            "raw_fuel": "Storage",
+            "mw": 3827.8,
+            "share_pct": 6.9,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 87.0,
+            "share_pct": 0.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Solar",
+            "raw_fuel": "Solar",
+            "mw": 0.1,
+            "share_pct": 0.0,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 0.2,
+          "Storage": 6.9,
+          "Natural Gas": 59.3,
+          "Other": 0.0,
+          "Wind": 9.8,
+          "Nuclear": 9.2,
+          "Solar": 0.0,
+          "Coal": 14.7
+        }
+      },
+      "operator_carbon_allowed": false
+    },
+    "ISNE": {
+      "id": "ISNE",
+      "name": "ISO-NE",
+      "source": "gridstatus \u00b7 ISO-NE",
+      "currency": "USD",
+      "hub_label": "ISO-NE Internal Hub (.H.INTERNAL_HUB)",
+      "approximate_area": false,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.550508+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 25.68,
+      "price_native": 25.68,
+      "price_location": ".H.INTERNAL_HUB",
+      "price_ts_utc": "2026-12-29T02:20:00+00:00",
+      "price_ts_ct": "Dec 28, 8:20 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 13644.1,
+      "load_ts_utc": "2026-12-29T02:20:00+00:00",
+      "load_ts_ct": "Dec 28, 8:20 PM CT",
+      "fuel_mix": {
+        "Storage": 21.0,
+        "Hydro": 1163.0,
+        "Other": 585.0,
+        "Natural Gas": 3892.0,
+        "Nuclear": 3357.0,
+        "Oil": 0.0,
+        "Solar": 0.0,
+        "Wind": 1602.0
+      },
+      "fuel_ts_utc": "2026-12-29T02:19:54+00:00",
+      "fuel_ts_ct": "Dec 28, 8:19 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 186.0,
+        "total_gen_mw": 10620.0,
+        "by_fuel": [
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 3892.0,
+            "share_pct": 36.6,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 161.3
+          },
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 585.0,
+            "share_pct": 5.5,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 24.8
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 3357.0,
+            "share_pct": 31.6,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 1602.0,
+            "share_pct": 15.1,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 1163.0,
+            "share_pct": 11.0,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Storage",
+            "raw_fuel": "Storage",
+            "mw": 21.0,
+            "share_pct": 0.2,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 11.0,
+          "Storage": 0.2,
+          "Natural Gas": 36.6,
+          "Other": 5.5,
+          "Wind": 15.1,
+          "Nuclear": 31.6,
+          "Solar": 0.0,
+          "Coal": 0.0
+        }
+      },
+      "operator_carbon_allowed": true
+    },
+    "CISO": {
+      "id": "CISO",
+      "name": "CAISO",
+      "source": "gridstatus \u00b7 CAISO",
+      "currency": "USD",
+      "hub_label": "CAISO SP15 Trading Hub (TH_SP15_GEN-APND)",
+      "approximate_area": false,
+      "status": "ok",
+      "reason": null,
+      "fetched_utc": "2026-12-29T02:22:47.545834+00:00",
+      "fetched_ct": "Dec 28, 8:22 PM CT",
+      "price_usd_mwh": 44.47,
+      "price_native": 44.47,
+      "price_location": "TH_SP15_GEN-APND",
+      "price_ts_utc": "2026-12-29T02:25:00+00:00",
+      "price_ts_ct": "Dec 28, 8:25 PM CT",
+      "fx_converted": false,
+      "fx_rate_usd_per_cad": null,
+      "fx_date": null,
+      "fx_stale": false,
+      "load_mw": 28002.0,
+      "load_ts_utc": "2026-12-29T02:05:00+00:00",
+      "load_ts_ct": "Dec 28, 8:05 PM CT",
+      "fuel_mix": {
+        "Solar": -21.0,
+        "Wind": 1334.0,
+        "Other": 1061.0,
+        "Hydro": 2306.0,
+        "Coal": 3.0,
+        "Nuclear": 2225.0,
+        "Natural Gas": 10308.0,
+        "Storage": 7304.0
+      },
+      "fuel_ts_utc": "2026-12-29T02:05:00+00:00",
+      "fuel_ts_ct": "Dec 28, 8:05 PM CT",
+      "carbon": {
+        "carbon_g_kwh": 204.4,
+        "total_gen_mw": 24541.0,
+        "by_fuel": [
+          {
+            "fuel": "Natural Gas",
+            "raw_fuel": "Natural Gas",
+            "mw": 10308.0,
+            "share_pct": 42.0,
+            "ef_g_kwh": 440.0,
+            "co2_g_kwh": 184.8
+          },
+          {
+            "fuel": "Other",
+            "raw_fuel": "Other",
+            "mw": 1061.0,
+            "share_pct": 4.3,
+            "ef_g_kwh": 450.0,
+            "co2_g_kwh": 19.5
+          },
+          {
+            "fuel": "Coal",
+            "raw_fuel": "Coal",
+            "mw": 3.0,
+            "share_pct": 0.0,
+            "ef_g_kwh": 1025.0,
+            "co2_g_kwh": 0.1
+          },
+          {
+            "fuel": "Storage",
+            "raw_fuel": "Storage",
+            "mw": 7304.0,
+            "share_pct": 29.8,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Hydro",
+            "raw_fuel": "Hydro",
+            "mw": 2306.0,
+            "share_pct": 9.4,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Nuclear",
+            "raw_fuel": "Nuclear",
+            "mw": 2225.0,
+            "share_pct": 9.1,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          },
+          {
+            "fuel": "Wind",
+            "raw_fuel": "Wind",
+            "mw": 1334.0,
+            "share_pct": 5.4,
+            "ef_g_kwh": 0.0,
+            "co2_g_kwh": 0.0
+          }
+        ],
+        "fuel_mix_pct": {
+          "Hydro": 9.4,
+          "Storage": 29.8,
+          "Natural Gas": 42.0,
+          "Other": 4.3,
+          "Wind": 5.4,
+          "Nuclear": 9.1,
+          "Solar": 0.0,
+          "Coal": 0.0
+        }
+      },
+      "operator_carbon_allowed": true
+    }
+  }
+}
