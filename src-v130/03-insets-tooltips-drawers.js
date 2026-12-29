@@ -414,6 +414,12 @@
     }
 
     if (!html) { tooltip.classList.remove("visible"); return; }
+    // v1.4.1 section 2: actual source, age, and time for the region's displayed value
+    if (hit.type === "region" && hit.regionId) {
+      const fz = getRegionLabelFreshness(hit.regionId, fr);
+      const bits = [freshnessWord(fz.kind), fz.source, fz.age, fz.time].filter(Boolean);
+      html += '<div class="tt-sub mono tt-fresh" data-fresh="' + fz.kind + '">Label: ' + esc(bits.join(" · ")) + '</div>';
+    }
     tooltip.innerHTML = html;
     tooltip.classList.add("visible");
     const tw = tooltip.offsetWidth || 220;
@@ -607,6 +613,7 @@
         { name: "EIA-860, EIA-860M, and EIA-923", url: "https://www.eia.gov/electricity/data/eia860/", use: "US power plant locations, fuels, and capacity (" + fmtNum(pp.total_plants) + " plants)", dataTs: pp.data_timestamp_ct || "—", fetchTs: pp.fetched_ct || "—" },
         { name: "DHS HIFLD Transmission Lines", url: "https://hifld-geoplatform.opendata.arcgis.com/", use: "230 kV+ transmission line geometry", dataTs: "HIFLD public edition", fetchTs: rs.generated_ct || "—" },
         { name: "Natural Earth 10m Admin-1", url: "https://www.naturalearthdata.com/", use: "North America state, province, and country boundaries", dataTs: "10m Public Domain", fetchTs: "Static" },
+        { name: "Natural Earth 10m Lakes", url: "https://www.naturalearthdata.com/", use: "Great Lakes and other inland lake outlines, drawn as water", dataTs: "10m Public Domain", fetchTs: "Static" },
         { name: "Public NGPL Map & EIA", url: "https://pipeportal.kindermorgan.com/PortalUI/DefaultKM.aspx?TSP=NGPLD", use: "Public NGPL pipeline segments, market zone, stations, and storage", dataTs: "Public EBB footprint", fetchTs: "Static" },
         { name: "FracTracker + CC BY 4.0 Open Data", url: "https://www.fractracker.org/", use: "US data centers (personal/non-commercial) cross-checked with kiankyars, Epoch AI, Zenodo 25202602", dataTs: dcM.data_timestamp_ct || "—", fetchTs: dcM.fetched_ct || "—" },
       ];
@@ -620,7 +627,7 @@
       ).join("");
 
       content.innerHTML =
-        '<div><div class="drawer-title">Public Data Sources (v1.4.0)</div><div class="drawer-sub">100% real public feeds &middot; on-demand refresh only &middot; zero invented values</div></div>' +
+        '<div><div class="drawer-title">Public Data Sources (v1.4.1)</div><div class="drawer-sub">100% real public feeds &middot; on-demand refresh only &middot; zero invented values</div></div>' +
         '<div class="drawer-sec">' + listHTML + '</div>' +
         '<div class="drawer-sec">' +
           '<span class="micro-label">METHOD</span>' +

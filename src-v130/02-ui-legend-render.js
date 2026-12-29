@@ -289,7 +289,7 @@
       if (!fr) hasNoData = true;
     } else if (state.fillMode === "carbon") {
       modeTitle = "ESTIMATED CARBON · g CO2/kWh";
-      const blocks = CARBON_BANDS.map(b => '<div style="background:' + (isLight ? b.lightHex : b.darkHex) + ';"></div>').join("");
+      const blocks = CARBON_BANDS.map(b => '<div class="leg-seq-swatch" style="background:' + (isLight ? b.lightHex : b.darkHex) + ';"></div>').join("");
       const labels = CARBON_BANDS.map(b => '<span>' + b.label + '</span>').join("");
       swatchesHTML =
         '<div class="leg-seq-bar">' + blocks + '</div>' +
@@ -319,9 +319,10 @@
           '<button class="unit-btn' + (!isKwh ? ' active' : '') + '" data-unit="mwh" type="button" role="radio" aria-checked="' + (!isKwh) + '">$/MWh</button>' +
           '<button class="unit-btn' + (isKwh ? ' active' : '') + '" data-unit="kwh" type="button" role="radio" aria-checked="' + (isKwh) + '">&cent;/kWh</button>' +
         '</div>';
-      const blocks = PRICE_BANDS.map(b => '<div style="background:' + (isLight ? b.lightHex : b.darkHex) + ';"></div>').join("");
+      const blocks = PRICE_BANDS.map(b => '<div class="leg-seq-swatch" style="background:' + (isLight ? b.lightHex : b.darkHex) + ';"></div>').join("");
       const labels = PRICE_BANDS.map(b => '<span>' + (isKwh ? b.kwhLabel : b.label) + '</span>').join("");
-      swatchesHTML = '<div class="leg-seq-bar">' + blocks + '</div><div class="leg-seq-labels mono">' + labels + '</div>';
+      swatchesHTML = '<div class="leg-seq-bar">' + blocks + '</div><div class="leg-seq-labels mono">' + labels + '</div>' +
+        '<div class="leg-carbon-ends leg-price-ends"><span>LOWER PRICE</span><span>HIGHER PRICE</span></div>';
       showNeg = true;
       hasNoData = true;
       const fx = data.live && data.live.fx_cad_usd;
@@ -386,6 +387,33 @@
         swatchesHTML + noteHTML + errHTML +
       '</div>'
     );
+
+    // v1.4.1 section 2: REGION LABELS key directly below the active fill legend
+    {
+      const frL = currentFrame();
+      const present = new Set();
+      if (data.eia && data.eia.regions_meta) {
+        for (const rid of Object.keys(data.eia.regions_meta)) present.add(getRegionLabelFreshness(rid, frL).kind);
+      }
+      const items = [["live", "LIVE 5-MIN"], ["eia", "EIA-930"]];
+      if (present.has("other")) items.push(["other", "OTHER FEED"]);
+      if (present.has("stale")) items.push(["stale", "STALE"]);
+      if (state.isReplay) items.push(["replay", "REPLAY"]);
+      const isLightL = state.theme === "light";
+      const haloL = isLightL ? "#FFFFFF" : "#08090A";
+      const cells = items.map(([k, txt]) => {
+        const st = FRESH_STYLE[k];
+        const col = isLightL ? st.light : st.dark;
+        let mk = "";
+        if (k === "live") mk = '<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" fill="' + col + '"/></svg>';
+        else if (k === "eia") mk = '<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" fill="none" stroke="' + col + '" stroke-width="1.5"/></svg>';
+        else if (k === "other") mk = '<svg width="10" height="10" aria-hidden="true"><rect x="2" y="2" width="6" height="6" fill="none" stroke="' + col + '" stroke-width="1.5"/></svg>';
+        else if (k === "stale") mk = '<svg width="10" height="10" aria-hidden="true"><path d="M5 1 L8.6 8 L1.4 8 Z" fill="' + col + '"/></svg>';
+        else if (k === "replay") mk = '<svg width="10" height="10" aria-hidden="true"><rect x="1.75" y="2" width="2" height="6" fill="' + col + '"/><rect x="6.25" y="2" width="2" height="6" fill="' + col + '"/></svg>';
+        return '<span class="leg-fresh-item" data-fresh="' + k + '">' + mk + '<span style="color:' + col + '">' + txt + '</span></span>';
+      }).join("");
+      parts.push('<div class="leg-sec leg-region-labels" id="leg-region-labels"><span class="micro-label">REGION LABELS</span><div class="leg-fresh-grid">' + cells + '</div></div>');
+    }
 
     // 3. POWER PLANTS section (if on)
     if (state.plantsOn) {
@@ -575,7 +603,8 @@
     const pc = p.getContext("2d");
     pc.fillStyle = isLight ? "#FFFFFF" : "#182535";
     pc.fillRect(0, 0, 6, 6);
-    pc.strokeStyle = isLight ? "rgba(109, 40, 217, 0.60)" : "rgba(196, 181, 253, 0.60)";
+    // v1.4.1 spec: neutral grey negative-price stripes at 75% (dark #C8CCD0, light #4B5563)
+    pc.strokeStyle = isLight ? "rgba(75, 85, 99, 0.75)" : "rgba(200, 204, 208, 0.75)";
     pc.lineWidth = 1;
     pc.beginPath();
     pc.moveTo(0, 6); pc.lineTo(6, 0);
@@ -785,6 +814,481 @@
     return baseLand;
   }
 
+
+  // =========================================================================
+  // v1.4.1 REGION LABEL FRESHNESS + LABEL GROUP PLACEMENT (spec sections 2 and 5, items 9-10)
+  // =========================================================================
+  const FRESH_STYLE = {
+    live:   { dark: "#6EE7B7", light: "#065F46", marker: "live" },
+    eia:    { dark: "#D0D7DE", light: "#334155", marker: "eia" },
+    other:  { dark: "#D0D7DE", light: "#334155", marker: "other" },
+    stale:  { dark: "#F3B267", light: "#854D0E", marker: "stale" },
+    replay: { dark: "#F1F5F9", light: "#1E293B", marker: "replay" },
+    none:   { dark: "#D0D7DE", light: "#334155", marker: "none" },
+  };
+
+  function freshnessFromInfo(info) {
+    if (!info) return { kind: "none", source: "", age: "", time: "" };
+    const base = { source: info.sourceLabel || info.source || "", age: info.ageText || "", time: info.tsCtFull || info.tsCt || "" };
+    if (info.isStale) return { kind: "stale", ...base };
+    if (info.isOperator) {
+      const iv = String(info.intervalLabel || "5-min");
+      return { kind: iv.indexOf("5") === 0 ? "live" : "other", ...base };
+    }
+    return { kind: "eia", ...base };
+  }
+
+  // Source of the value actually displayed for this region in the active fill mode.
+  function getRegionLabelFreshness(rid, frame) {
+    const rd = frame && frame.regions ? frame.regions[rid] : null;
+    if (state.isReplay) {
+      let has = !!rd;
+      if (state.fillMode === "carbon") has = !!(rd && rd.carbon_g_kwh != null);
+      if (state.fillMode === "price") has = false; // no historical price archive
+      const ts = frame ? (fmtCTFromISO(frame.ts_utc) || frame.ts_ct || "") : "";
+      return has ? { kind: "replay", source: "EIA-930 replay", age: "", time: ts } : { kind: "none", source: "", age: "", time: "" };
+    }
+    const mode = state.fillMode;
+    if (mode === "price") {
+      const m = getRegionPrice(rid);
+      if (!m) return { kind: "none", source: "", age: "", time: "" };
+      const age = ageMinutes(m.price_ts_utc);
+      const stale = state.liveFetchFailed || age > STALE_THRESH_LIVE_MIN;
+      return {
+        kind: stale ? "stale" : "live",
+        source: m.source || "Operator price",
+        age: m.price_ts_utc ? fmtAgeShort(m.price_ts_utc) : "",
+        time: m.price_ts_ct || "",
+      };
+    }
+    if (mode === "carbon" || mode === "strain") {
+      const info = mode === "carbon" ? getRegionCarbon(rid, frame) : getRegionDemandAndStrain(rid, frame);
+      const fz = freshnessFromInfo(info);
+      // EIA refresh failed: retained EIA data is stale
+      if (fz.kind === "eia" && state.eiaFetchFailed) fz.kind = "stale";
+      return fz;
+    }
+    if (mode === "off") {
+      const ds = getRegionDemandAndStrain(rid, frame);
+      if (ds && ds.demand_mw != null) return freshnessFromInfo(ds);
+      return freshnessFromInfo(getRegionCarbon(rid, frame));
+    }
+    // net_flow: EIA-930
+    if (!rd) return { kind: "none", source: "", age: "", time: "" };
+    const ef = getEiaFreshness("other");
+    const ts = frame ? (fmtCTFromISO(frame.ts_utc) || frame.ts_ct || "") : "";
+    return {
+      kind: ef.stale ? "stale" : "eia",
+      source: ef.isFallback ? "EIA: bulk fallback, ~24 h behind" : "EIA-930",
+      age: frame ? fmtAgeShort(frame.ts_utc) : "",
+      time: ts,
+    };
+  }
+
+  function freshnessWord(kind) {
+    return { live: "LIVE 5-MIN", eia: "EIA-930", other: "OTHER FEED", stale: "STALE", replay: "REPLAY", none: "NO DATA" }[kind] || "";
+  }
+
+  function drawFreshMarker(c, kind, x, y, color, halo) {
+    const m = FRESH_STYLE[kind] ? FRESH_STYLE[kind].marker : "none";
+    if (m === "none") return;
+    c.save();
+    c.lineJoin = "round";
+    if (m === "live") {
+      c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2);
+      c.lineWidth = 3; c.strokeStyle = halo; c.stroke();
+      c.fillStyle = color; c.fill();
+    } else if (m === "eia" || m === "other") {
+      c.beginPath();
+      if (m === "eia") c.arc(x, y, 3, 0, Math.PI * 2);
+      else c.rect(x - 3, y - 3, 6, 6);
+      c.lineWidth = 1.5 + 3; c.strokeStyle = halo; c.stroke();
+      c.lineWidth = 1.5; c.strokeStyle = color; c.stroke();
+    } else if (m === "stale") {
+      c.beginPath();
+      c.moveTo(x, y - 4); c.lineTo(x + 3.6, y + 3); c.lineTo(x - 3.6, y + 3); c.closePath();
+      c.lineWidth = 3; c.strokeStyle = halo; c.stroke();
+      c.fillStyle = color; c.fill();
+    } else if (m === "replay") {
+      for (const dx of [-2.25, 2.25]) {
+        c.fillStyle = halo; c.fillRect(x + dx - 1 - 1.5, y - 3 - 1.5, 2 + 3, 6 + 3);
+      }
+      for (const dx of [-2.25, 2.25]) {
+        c.fillStyle = color; c.fillRect(x + dx - 1, y - 3, 2, 6);
+      }
+    }
+    c.restore();
+  }
+
+  function rectsOverlap(a, b, pad) {
+    const p = pad || 0;
+    return a.x < b.x + b.w + p && a.x + a.w + p > b.x && a.y < b.y + b.h + p && a.y + a.h + p > b.y;
+  }
+
+  function labelObstacles() {
+    const obs = [];
+    const ids = ["hud-top", "map-controls", "legend", "btn-legend-reopen", "scrubber", "inset-card-ak", "inset-card-hi", "inset-restore-ak", "inset-restore-hi"];
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (!el || el.hidden) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      obs.push({ x: r.left, y: r.top, w: r.width, h: r.height, id });
+    }
+    return obs;
+  }
+
+  function segHitsRect(x1, y1, x2, y2, rc) {
+    // Liang-Barsky clip
+    let t0 = 0, t1 = 1;
+    const dx = x2 - x1, dy = y2 - y1;
+    const p = [-dx, dx, -dy, dy];
+    const q = [x1 - rc.x, rc.x + rc.w - x1, y1 - rc.y, rc.y + rc.h - y1];
+    for (let i = 0; i < 4; i++) {
+      if (p[i] === 0) { if (q[i] < 0) return false; }
+      else {
+        const t = q[i] / p[i];
+        if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+        else { if (t < t0) return false; if (t < t1) t1 = t; }
+      }
+    }
+    return true;
+  }
+
+  function flowSegments() {
+    const segs = [];
+    if (!meteredShown()) return segs;
+    for (const vc of cache.visibleCorridors || []) {
+      for (const pts of vc.hitPaths || []) {
+        for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
+      }
+    }
+    for (const vt of cache.visibleTies || []) {
+      const pts = vt.pts || [];
+      for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
+    }
+    return segs;
+  }
+
+  function pointInRegionStates(rid, sx, sy) {
+    const w = screenToWorld(sx, sy);
+    for (const st of cache.usStates) {
+      if (st.regionId !== rid) continue;
+      for (const ring of st.rings) if (pointInRing(w[0], w[1], ring)) return true;
+    }
+    return false;
+  }
+
+  // LAYER 9 (drawn last, above NGPL): region label groups
+  function drawRegionLabels(isLight, frame) {
+    cache.labelBoxes = [];
+    if (!(data.eia && data.eia.regions_meta)) return;
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    const primaryTxt = isLight ? "#0F172A" : "#F1F5F9";
+    const halo = isLight ? "#FFFFFF" : "#08090A";
+    const obstacles = labelObstacles();
+    const flows = flowSegments();
+    const placed = [];
+    const isPhone = viewW <= 600;
+    const NAME_FONT = "700 12px 'D-DIN', -apple-system, BlinkMacSystemFont, sans-serif";
+    const VAL_FONT = "500 11px 'Roboto Mono', ui-monospace, monospace";
+    const BADGE_FONT = "700 10px 'Roboto Mono', ui-monospace, monospace";
+
+    // Foreign BA codes and Canadian price labels are drawn after the region labels,
+    // so reserve their boxes as obstacles and keep them off the region label groups.
+    if (meteredShown()) {
+      ctx.font = "700 11px 'Roboto Mono', ui-monospace, monospace";
+      for (const [code, lonlat] of Object.entries(FOREIGN_BA_ANCHORS)) {
+        if (state.fillMode === "price" && (code === "IESO" || code === "AESO")) continue;
+        const fp = worldToScreen(...NA_PROJ.project(lonlat[0], lonlat[1]));
+        const fw = ctx.measureText(code).width;
+        obstacles.push({ x: fp[0] - fw / 2, y: fp[1] - 9 - 7, w: fw, h: 14, id: "ba-" + code });
+      }
+    }
+    if (state.fillMode === "price") {
+      for (const cfg of Object.values(CANADIAN_PRICE_PROVS)) {
+        const fp = worldToScreen(...NA_PROJ.project(cfg.centroid[0], cfg.centroid[1]));
+        ctx.font = NAME_FONT;
+        const fw1 = ctx.measureText(cfg.id).width;
+        ctx.font = VAL_FONT;
+        const m = getRegionPrice(cfg.id);
+        const fw2 = ctx.measureText(m ? fmtPrice(m.price_usd_mwh) : "NO DATA").width;
+        const fw = Math.max(fw1, fw2);
+        obstacles.push({ x: fp[0] - fw / 2, y: fp[1] - 6 - 7, w: fw, h: 28, id: "prov-" + cfg.id });
+      }
+    }
+
+    const candidates = [[0, 0]];
+    for (const d of [8, 16, 24, 32]) candidates.push([0, -d], [0, d], [d, 0], [-d, 0]);
+
+    const evaluate = (L, lay, others) => {
+      let best = null;
+      for (const [dx, dy] of candidates) {
+        const x = L.pt[0] + dx - lay.w / 2;
+        const y = L.pt[1] + dy - lay.h / 2;
+        const rc = { x, y, w: lay.w, h: lay.h };
+        if (rc.x < 2 || rc.y < 2 || rc.x + rc.w > viewW - 2 || rc.y + rc.h > viewH - 2) continue;
+        let hard = 0;
+        for (const o of obstacles) if (rectsOverlap(rc, o, 2)) hard++;
+        for (const o of others) if (o && rectsOverlap(rc, o, 2)) hard++;
+        let flowHit = 0;
+        for (const s of flows) if (segHitsRect(s[0], s[1], s[2], s[3], rc)) { flowHit = 1; break; }
+        const inside = pointInRegionStates(L.rid, L.pt[0] + dx, L.pt[1] + dy) ? 0 : 1;
+        const dist = Math.hypot(dx, dy);
+        const score = hard * 1000 + flowHit * 100 + inside * 10 + dist / 8;
+        if (!best || score < best.score) best = { score, hard, flowHit, dx, dy, rc };
+        if (hard === 0 && flowHit === 0 && inside === 0 && dist === 0) break;
+      }
+      return best;
+    };
+
+    // Layout variants in preference order: full group with badge right, badge below,
+    // and on iPhone name only (badge kept, value stays in the tooltip).
+    const variantsFor = (L) => {
+      const v = [L.build(true, false)];
+      if (L.badge) v.push(L.build(true, true));
+      if (isPhone && L.valTxt) { v.push(L.build(false, false)); if (L.badge) v.push(L.build(false, true)); }
+      return v;
+    };
+    const choose = (L, others) => {
+      let pick = null;
+      for (const lay of variantsFor(L)) {
+        const b = evaluate(L, lay, others);
+        if (b && (!pick || b.hard < pick.best.hard || (b.hard === pick.best.hard && b.score < pick.best.score))) pick = { lay, best: b };
+        if (pick && pick.best.hard === 0 && lay === variantsFor(L)[0]) break;
+      }
+      if (!pick) {
+        const lay = L.build(true, false);
+        pick = { lay, best: { dx: 0, dy: 0, rc: { x: L.pt[0] - lay.w / 2, y: L.pt[1] - lay.h / 2, w: lay.w, h: lay.h }, hard: 0, score: 0 } };
+      }
+      return pick;
+    };
+
+    const labels = [];
+    for (const [rid, meta] of Object.entries(data.eia.regions_meta)) {
+      const rd = frame && frame.regions ? frame.regions[rid] : null;
+      const pt = worldToScreen(...NA_PROJ.project(meta.centroid[0], meta.centroid[1]));
+      if (pt[0] < -50 || pt[0] > viewW + 50 || pt[1] < -50 || pt[1] > viewH + 50) continue;
+      const name = meta.short.toUpperCase();
+      let valTxt = null;
+      if (state.fillMode === "net_flow") {
+        const cls = netFlowClass(rd);
+        if (cls === "BALANCED") valTxt = "BALANCED";
+        else if (rd && rd.net_interchange_mw != null) {
+          valTxt = (rd.net_interchange_mw >= 0 ? "+" : "−") + (Math.abs(rd.net_interchange_mw) / 1000).toFixed(1) + " GW";
+        }
+      } else if (state.fillMode === "carbon") {
+        const c = getRegionCarbon(rid, frame);
+        valTxt = c ? (Math.round(c.value) + " g") : "NO DATA";
+      } else if (state.fillMode === "price") {
+        const m = getRegionPrice(rid);
+        valTxt = m ? fmtPrice(m.price_usd_mwh) : "NO DATA";
+      } else if (state.fillMode === "strain") {
+        const ds = getRegionDemandAndStrain(rid, frame);
+        valTxt = ds && ds.demand_mw != null ? ((ds.demand_mw / 1000).toFixed(1) + " GW") : "—";
+      }
+      const fr = getRegionLabelFreshness(rid, frame);
+      let badge = null;
+      if (state.fillMode === "strain") {
+        const ds = getRegionDemandAndStrain(rid, frame);
+        if (ds && (ds.strain === "high" || ds.strain === "elevated")) badge = ds.strain === "high" ? "HIGH" : "ELEVATED";
+      }
+      const build = (showVal, badgeBelow) => {
+        ctx.font = NAME_FONT;
+        const nameW = ctx.measureText(name).width;
+        const hasMarker = fr.kind !== "none";
+        const markerW = hasMarker ? 10 : 0; // 6 px marker + 4 px gap
+        ctx.font = VAL_FONT;
+        const valW = showVal && valTxt ? ctx.measureText(valTxt).width : 0;
+        ctx.font = BADGE_FONT;
+        const bW = badge ? ctx.measureText(badge).width + 10 : 0;
+        const bH = 16;
+        const line1W = markerW + nameW + (badge && !badgeBelow ? 4 + bW : 0);
+        const w = Math.max(line1W, valW, badge && badgeBelow ? bW : 0);
+        let h = 14;
+        if (showVal && valTxt) h += 14;
+        if (badge && badgeBelow) h += 18;
+        return { w, h, nameW, markerW, bW, bH, line1W, showVal: !!(showVal && valTxt), badgeBelow };
+      };
+      labels.push({ rid, pt, name, valTxt, fr, badge, build });
+    }
+
+    // Placement search. Options use the spec offsets (normal, then 8/16/24/32 px
+    // above, below, right, left) and the layout variants in preference order.
+    // A collision-free assignment for every label is searched together, so an
+    // earlier label can move aside for a later one. Only if the spec offsets
+    // cannot separate every label are diagonal offsets of the same distances
+    // tried, and after that larger distances, as a last resort.
+    const optionList = (L, extra) => {
+      const out = [];
+      const variants = variantsFor(L);
+      const cands = [[0, 0]];
+      const dists = [8, 16, 24, 32];
+      if (extra >= 2) dists.push(40, 48, 56, 64);
+      for (const d of dists) cands.push([0, -d], [0, d], [d, 0], [-d, 0]);
+      if (extra >= 1) for (const d of [8, 16, 24, 32]) cands.push([d, -d], [d, d], [-d, -d], [-d, d]);
+      variants.forEach((lay, vi) => {
+        for (const [dx, dy] of cands) {
+          const rc = { x: L.pt[0] + dx - lay.w / 2, y: L.pt[1] + dy - lay.h / 2, w: lay.w, h: lay.h };
+          if (rc.x < 2 || rc.y < 2 || rc.x + rc.w > viewW - 2 || rc.y + rc.h > viewH - 2) continue;
+          let hard = 0;
+          for (const o of obstacles) if (rectsOverlap(rc, o, 2)) hard++;
+          if (hard) continue;
+          let flowHit = 0;
+          for (const s of flows) if (segHitsRect(s[0], s[1], s[2], s[3], rc)) { flowHit = 1; break; }
+          const inside = pointInRegionStates(L.rid, L.pt[0] + dx, L.pt[1] + dy) ? 0 : 1;
+          const dist = Math.hypot(dx, dy);
+          const diag = dx !== 0 && dy !== 0 ? 1 : 0;
+          const pref = vi * 1000 + diag * 300 + flowHit * 100 + inside * 10 + dist / 8 + (dist > 32 ? 200 : 0);
+          out.push({ lay, best: { score: pref, hard: 0, flowHit, dx, dy, rc }, pref });
+        }
+      });
+      out.sort((p, q) => p.pref - q.pref);
+      return out;
+    };
+    const searchAll = (extra) => {
+      const opts = labels.map(L => optionList(L, extra));
+      if (opts.some(o => o.length === 0)) return null;
+      const n = labels.length;
+      const order = labels.map((_, i) => i).sort((i, j) => opts[i].length - opts[j].length);
+      const sol = new Array(n).fill(null);
+      let nodes = 0;
+      const bt = (k) => {
+        if (++nodes > 250000) return false;
+        if (k === n) return true;
+        const i = order[k];
+        for (const t of opts[i]) {
+          let ok = true;
+          for (let j = 0; j < n; j++) if (sol[j] && rectsOverlap(t.best.rc, sol[j].best.rc, 2)) { ok = false; break; }
+          if (!ok) continue;
+          sol[i] = t;
+          if (bt(k + 1)) return true;
+          sol[i] = null;
+        }
+        return false;
+      };
+      return bt(0) ? sol : null;
+    };
+    let solution = labels.length ? (searchAll(0) || searchAll(1) || searchAll(2)) : [];
+    if (solution) {
+      labels.forEach((L, i) => { L.lay = solution[i].lay; L.best = solution[i].best; placed.push(L.best.rc); });
+    } else {
+      // No collision-free assignment found: fall back to greedy placement plus repair.
+      for (let i = 0; i < labels.length; i++) {
+        const pick = choose(labels[i], placed);
+        labels[i].lay = pick.lay; labels[i].best = pick.best;
+        placed.push(pick.best.rc);
+      }
+      for (let round = 0; round < 3; round++) {
+        let changed = false;
+        for (let i = 0; i < labels.length; i++) {
+          const L = labels[i];
+          const others = placed.filter((_, j) => j !== i);
+          let cur = 0;
+          for (const o of obstacles) if (rectsOverlap(L.best.rc, o, 2)) cur++;
+          for (const o of others) if (rectsOverlap(L.best.rc, o, 2)) cur++;
+          if (cur === 0) continue;
+          const pick = choose(L, others);
+          if (pick.best.hard < cur) { L.lay = pick.lay; L.best = pick.best; placed[i] = pick.best.rc; changed = true; }
+        }
+        if (!changed) break;
+      }
+    }
+
+    for (const L of labels) {
+      const { rid, name, valTxt, fr, badge, lay, best } = L;
+      placed.push(best.rc);
+      const style = FRESH_STYLE[fr.kind] || FRESH_STYLE.none;
+      const nameCol = isLight ? style.light : style.dark;
+      const box = best.rc;
+      cache.labelBoxes.push({ rid, kind: fr.kind, x: box.x, y: box.y, w: box.w, h: box.h, badge, nameOnly: !lay.showVal && !!valTxt, badgeBox: null });
+
+      // line 1: marker + name (+ badge to the right)
+      const top = box.y;
+      const l1y = top + 7;
+      const l1x = box.x + (box.w - lay.line1W) / 2;
+      if (fr.kind !== "none") drawFreshMarker(ctx, fr.kind, l1x + 3, l1y, nameCol, halo);
+      ctx.font = NAME_FONT;
+      ctx.textAlign = "left";
+      ctx.lineWidth = 3.0;
+      ctx.strokeStyle = halo;
+      const nameX = l1x + lay.markerW;
+      ctx.strokeText(name, nameX, l1y);
+      ctx.fillStyle = nameCol;
+      ctx.fillText(name, nameX, l1y);
+
+      const drawBadge = (bx, by) => {
+        ctx.font = BADGE_FONT;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, lay.bW, lay.bH, 4);
+        ctx.fillStyle = halo;
+        ctx.fill();
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = isLight ? "rgba(217, 119, 6, 0.55)" : "rgba(243, 178, 103, 0.50)";
+        ctx.stroke();
+        ctx.fillStyle = isLight ? "#78350F" : "#F3B267";
+        ctx.textAlign = "center";
+        ctx.fillText(badge, bx + lay.bW / 2, by + lay.bH / 2 + 0.5);
+        ctx.textAlign = "left";
+        const lb = cache.labelBoxes[cache.labelBoxes.length - 1];
+        lb.badgeBox = { x: bx, y: by, w: lay.bW, h: lay.bH };
+      };
+      if (badge && !lay.badgeBelow) drawBadge(nameX + lay.nameW + 4, l1y - lay.bH / 2);
+
+      let nextY = top + 14;
+      if (lay.showVal) {
+        ctx.font = VAL_FONT;
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3.0;
+        ctx.strokeStyle = halo;
+        ctx.strokeText(valTxt, box.x + box.w / 2, nextY + 7);
+        ctx.fillStyle = primaryTxt;
+        ctx.fillText(valTxt, box.x + box.w / 2, nextY + 7);
+        ctx.textAlign = "left";
+        nextY += 14;
+      }
+      if (badge && lay.badgeBelow) drawBadge(box.x + (box.w - lay.bW) / 2, nextY + 1);
+    }
+    ctx.textAlign = "center";
+
+    // Ontario (IESO) & Alberta (AESO): foreign market labels keep their existing muted treatment
+    if (state.fillMode === "price") {
+      for (const [provName, cfg] of Object.entries(CANADIAN_PRICE_PROVS)) {
+        const pt = worldToScreen(...NA_PROJ.project(cfg.centroid[0], cfg.centroid[1]));
+        const m = getRegionPrice(cfg.id);
+        const valTxt = m ? fmtPrice(m.price_usd_mwh) : "NO DATA";
+        ctx.font = NAME_FONT;
+        ctx.lineWidth = 3.0;
+        ctx.strokeStyle = halo;
+        ctx.fillStyle = isLight ? "#475569" : "#8B929A";
+        ctx.strokeText(cfg.id, pt[0], pt[1] - 6);
+        ctx.fillText(cfg.id, pt[0], pt[1] - 6);
+        ctx.font = VAL_FONT;
+        ctx.strokeText(valTxt, pt[0], pt[1] + 8);
+        ctx.fillText(valTxt, pt[0], pt[1] + 8);
+      }
+    }
+
+    // Foreign BA code labels when Metered EIA is on
+    if (meteredShown()) {
+      ctx.font = "700 11px 'Roboto Mono', ui-monospace, monospace";
+      ctx.lineWidth = 3.0;
+      ctx.strokeStyle = isLight ? "rgba(255, 255, 255, 0.95)" : "rgba(8, 9, 10, 0.95)";
+      ctx.fillStyle = isLight ? "#475569" : "#8B929A";
+      for (const [code, lonlat] of Object.entries(FOREIGN_BA_ANCHORS)) {
+        if (state.fillMode === "price" && (code === "IESO" || code === "AESO")) continue;
+        const pt = worldToScreen(...NA_PROJ.project(lonlat[0], lonlat[1]));
+        if (pt[0] < -30 || pt[0] > viewW + 30 || pt[1] < -20 || pt[1] > viewH + 20) continue;
+        ctx.strokeText(code, pt[0], pt[1] - 9);
+        ctx.fillText(code, pt[0], pt[1] - 9);
+      }
+    }
+  }
+
   // =========================================================================
   // 8. MAIN MAP RENDER (Strict Spec v1.1 Bottom-to-Top Layer Order)
   // =========================================================================
@@ -874,6 +1378,40 @@
           ctx.fillStyle = fill;
           ctx.fill();
         }
+      }
+    }
+
+    // LAYER 2B (v1.4.1 items 6 & 11): LAKES AS WATER, drawn after region fills and before borders and flows.
+    // Great Lakes at every zoom; other inland lakes from 2x magnification, or earlier if at least 8 px on screen.
+    {
+      const magNow = magnification();
+      const lakeList = [];
+      for (const lk of cache.greatLakes || []) lakeList.push(lk);
+      for (const lk of cache.otherLakes || []) {
+        if (magNow >= 2) { lakeList.push(lk); continue; }
+        const bb = lk.bbox;
+        if (!bb) continue;
+        const p0 = worldToScreen(...NA_PROJ.project(bb[0], bb[3]));
+        const p1 = worldToScreen(...NA_PROJ.project(bb[2], bb[1]));
+        if (Math.abs(p1[0] - p0[0]) >= 8 || Math.abs(p1[1] - p0[1]) >= 8) lakeList.push(lk);
+      }
+      cache.visibleLakes = lakeList;
+      if (lakeList.length) {
+        ctx.fillStyle = waterCol;
+        for (const lk of lakeList) {
+          drawPolyRings(ctx, lk.rings, sc, cx, cy, hw, hh);
+          ctx.fill("evenodd");
+        }
+        ctx.beginPath();
+        for (const lk of lakeList) drawPolyRings(ctx, lk.rings, sc, cx, cy, hw, hh);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.strokeStyle = borderSepCol;
+        ctx.lineWidth = 2.25;
+        ctx.stroke();
+        ctx.strokeStyle = stateBorderCol;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
       }
     }
 
@@ -1142,113 +1680,6 @@
       }
     }
 
-    // LAYER 9: REGION LABELS (12 px name + 11 px active fill value, 3 px halo; strain badges ONLY in STRAIN mode)
-    if (data.eia && data.eia.regions_meta) {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineJoin = "round";
-      ctx.miterLimit = 2;
-      const primaryTxt = isLight ? "#0F172A" : "#F1F5F9";
-
-      for (const [rid, meta] of Object.entries(data.eia.regions_meta)) {
-        const rd = frame && frame.regions ? frame.regions[rid] : null;
-        const pt = worldToScreen(...NA_PROJ.project(meta.centroid[0], meta.centroid[1]));
-        const sx = pt[0], sy = pt[1];
-        if (sx < -50 || sx > viewW + 50 || sy < -50 || sy > viewH + 50) continue;
-
-        const name = meta.short.toUpperCase();
-        let valTxt = null;
-        if (state.fillMode === "net_flow") {
-          const cls = netFlowClass(rd);
-          if (cls === "BALANCED") valTxt = "BALANCED";
-          else if (rd && rd.net_interchange_mw != null) {
-            valTxt = (rd.net_interchange_mw >= 0 ? "+" : "−") + (Math.abs(rd.net_interchange_mw) / 1000).toFixed(1) + " GW";
-          }
-        } else if (state.fillMode === "carbon") {
-          const c = getRegionCarbon(rid, frame);
-          valTxt = c ? (Math.round(c.value) + " g") : "NO DATA";
-        } else if (state.fillMode === "price") {
-          const m = getRegionPrice(rid);
-          valTxt = m ? fmtPrice(m.price_usd_mwh) : "NO DATA";
-        } else if (state.fillMode === "strain") {
-          const ds = getRegionDemandAndStrain(rid, frame);
-          valTxt = ds && ds.demand_mw != null ? ((ds.demand_mw / 1000).toFixed(1) + " GW") : "—";
-        }
-
-        const regLbl = adaptiveLabelColors(regionBaseFillHex(rid, frame, isLight));
-        ctx.font = "700 12px 'D-DIN', -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.lineWidth = 3.0;
-        ctx.strokeStyle = regLbl.halo;
-        ctx.strokeText(name, sx, valTxt ? sy - 6 : sy);
-        ctx.fillStyle = regLbl.text;
-        ctx.fillText(name, sx, valTxt ? sy - 6 : sy);
-
-        if (valTxt) {
-          ctx.font = "500 11px 'Roboto Mono', ui-monospace, monospace";
-          ctx.lineWidth = 3.0;
-          ctx.strokeStyle = regLbl.halo;
-          ctx.strokeText(valTxt, sx, sy + 8);
-          ctx.fillStyle = regLbl.text;
-          ctx.fillText(valTxt, sx, sy + 8);
-        }
-
-        // Amber ELEVATED / HIGH badges ONLY in STRAIN mode (Decision 6)
-        const dsBadge = state.fillMode === "strain" ? getRegionDemandAndStrain(rid, frame) : null;
-        if (state.fillMode === "strain" && dsBadge && (dsBadge.strain === "high" || dsBadge.strain === "elevated")) {
-          const badgeTxt = dsBadge.strain === "high" ? "HIGH" : "ELEVATED";
-          ctx.font = "700 10px 'Roboto Mono', ui-monospace, monospace";
-          const nameW = ctx.measureText(name).width;
-          const bW = ctx.measureText(badgeTxt).width + 10;
-          const bH = 16;
-          const bx = rid === "NYIS" ? (sx - bW * 0.5) : (sx + nameW * 0.5 + 6);
-          const by = rid === "NYIS" ? (sy + 16) : (sy - 6 - bH * 0.5);
-          ctx.beginPath();
-          ctx.roundRect(bx, by, bW, bH, 4);
-          ctx.fillStyle = isLight ? "#FFFFFF" : "rgba(8, 9, 10, 0.92)";
-          ctx.fill();
-          ctx.lineWidth = 1.0;
-          ctx.strokeStyle = isLight ? "rgba(217, 119, 6, 0.55)" : "rgba(243, 178, 103, 0.50)";
-          ctx.stroke();
-          ctx.fillStyle = isLight ? "#78350F" : "#F3B267";
-          ctx.fillText(badgeTxt, bx + bW * 0.5, by + bH * 0.5 + 0.5);
-        }
-      }
-
-      // Ontario (IESO) & Alberta (AESO) labels in PRICE mode
-      if (state.fillMode === "price") {
-        for (const [provName, cfg] of Object.entries(CANADIAN_PRICE_PROVS)) {
-          const pt = worldToScreen(...NA_PROJ.project(cfg.centroid[0], cfg.centroid[1]));
-          const m = getRegionPrice(cfg.id);
-          const valTxt = m ? fmtPrice(m.price_usd_mwh) : "NO DATA";
-          const caLbl = adaptiveLabelColors(priceFillHex(m ? m.price_usd_mwh : null, isLight));
-          ctx.font = "700 12px 'D-DIN', -apple-system, BlinkMacSystemFont, sans-serif";
-          ctx.lineWidth = 3.0;
-          ctx.strokeStyle = caLbl.halo;
-          ctx.strokeText(cfg.id, pt[0], pt[1] - 6);
-          ctx.fillStyle = caLbl.text;
-          ctx.fillText(cfg.id, pt[0], pt[1] - 6);
-          ctx.font = "500 11px 'Roboto Mono', ui-monospace, monospace";
-          ctx.strokeText(valTxt, pt[0], pt[1] + 8);
-          ctx.fillText(valTxt, pt[0], pt[1] + 8);
-        }
-      }
-
-      // Foreign BA code labels when Metered EIA is on
-      if (meteredShown()) {
-        ctx.font = "700 11px 'Roboto Mono', ui-monospace, monospace";
-        ctx.lineWidth = 3.0;
-        ctx.strokeStyle = haloCol;
-        ctx.fillStyle = isLight ? "#475569" : "#8B929A";
-        for (const [code, lonlat] of Object.entries(FOREIGN_BA_ANCHORS)) {
-          if (state.fillMode === "price" && (code === "IESO" || code === "AESO")) continue;
-          const pt = worldToScreen(...NA_PROJ.project(lonlat[0], lonlat[1]));
-          if (pt[0] < -30 || pt[0] > viewW + 30 || pt[1] < -20 || pt[1] > viewH + 20) continue;
-          ctx.strokeText(code, pt[0], pt[1] - 9);
-          ctx.fillText(code, pt[0], pt[1] - 9);
-        }
-      }
-    }
-
     // LAYER 10: NGPL FOOTPRINT — ALWAYS ON TOP (2 px mainline + 1 px outer separation each side; selected 3.5 px)
     cache.visibleStations = [];
     cache.visibleStorage = [];
@@ -1309,6 +1740,11 @@
       }
     }
 
+    // v1.4.1 item 10: labels and badges draw above flows, NGPL lines, pipelines, and plants
+    drawRegionLabels(isLight, frame);
+
     ctx.restore();
+    // v1.4.1 item 9: keep the narrow-screen inset row 12 px above the controls once layout has settled
+    if (typeof layoutNarrowInsetRow === "function") layoutNarrowInsetRow();
     renderInsets();
   }

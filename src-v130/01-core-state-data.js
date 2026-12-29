@@ -115,20 +115,22 @@
   };
 
   // Spec v1.2 flat opaque ramps
+  // v1.4.1 Troi Design Revisions Spec v1.2: PRICE dark green -> light green -> yellow -> orange -> red
   const PRICE_BANDS = [
-    { min: 0,   max: 25,       darkHex: "#28216B", lightHex: "#E5D9FA", label: "0",    kwhLabel: "0.0" },
-    { min: 25,  max: 50,       darkHex: "#4B2AA8", lightHex: "#C5A6F0", label: "25",   kwhLabel: "2.5" },
-    { min: 50,  max: 100,      darkHex: "#8738C5", lightHex: "#9B6DDC", label: "50",   kwhLabel: "5.0" },
-    { min: 100, max: 200,      darkHex: "#C34DB0", lightHex: "#A42C96", label: "100",  kwhLabel: "10.0" },
-    { min: 200, max: Infinity, darkHex: "#F5A3D5", lightHex: "#70134F", label: "200+", kwhLabel: "20.0+" },
+    { min: 0,   max: 25,       darkHex: "#145C36", lightHex: "#1D6B40", label: "0",    kwhLabel: "0.0" },
+    { min: 25,  max: 50,       darkHex: "#4FA866", lightHex: "#72BE80", label: "25",   kwhLabel: "2.5" },
+    { min: 50,  max: 100,      darkHex: "#F5E642", lightHex: "#F8EA50", label: "50",   kwhLabel: "5.0" },
+    { min: 100, max: 200,      darkHex: "#ED7B20", lightHex: "#E96B35", label: "100",  kwhLabel: "10.0" },
+    { min: 200, max: Infinity, darkHex: "#E52318", lightHex: "#A91024", label: "200+", kwhLabel: "20.0+" },
   ];
 
+  // v1.4.1 Troi Design Revisions Spec v1.2: CARBON muted olive -> olive brown -> warm brown -> brown -> dark brown
   const CARBON_BANDS = [
-    { min: 0,   max: 100,      darkHex: "#A5E5C8", lightHex: "#C9F0D9", label: "0" },
-    { min: 100, max: 250,      darkHex: "#5DBB91", lightHex: "#83D0A6", label: "100" },
-    { min: 250, max: 450,      darkHex: "#318D69", lightHex: "#3AA578", label: "250" },
-    { min: 450, max: 650,      darkHex: "#72543A", lightHex: "#765B32", label: "450" },
-    { min: 650, max: Infinity, darkHex: "#452B24", lightHex: "#4D3025", label: "650+" },
+    { min: 0,   max: 100,      darkHex: "#8E875D", lightHex: "#9D956C", label: "0" },
+    { min: 100, max: 250,      darkHex: "#7C6B46", lightHex: "#8A7852", label: "100" },
+    { min: 250, max: 450,      darkHex: "#6B5435", lightHex: "#7A6140", label: "250" },
+    { min: 450, max: 650,      darkHex: "#5D4226", lightHex: "#6E4F30", label: "450" },
+    { min: 650, max: Infinity, darkHex: "#55351F", lightHex: "#604027", label: "650+" },
   ];
 
   // Spec v1.2 7-step Net Flow magnitude ramp (strongest import -> balanced -> strongest export)
@@ -344,7 +346,8 @@
       });
     }
     const showBtn = document.getElementById("btn-show-insets");
-    if (showBtn) showBtn.hidden = !state.insetsHiddenByZoom;
+    if (showBtn) showBtn.hidden = !state.insetsHiddenByZoom;  // v1.4.1 item 8: restore tabs follow zoom hiding; manual hide state is preserved
+    if (window.__applyInsetManualState) window.__applyInsetManualState();
   }
 
   function updateMobileUiOcclusion() {
@@ -359,7 +362,35 @@
     if (ctrls) ctrls.classList.toggle("ui-hidden", hide);
   }
 
+  // v1.4.1 item 9: on iPhone and iPad portrait the AK/HI insets form one row at the bottom left.
+  function narrowInsetRowActive() {
+    return viewW <= 600 || (viewW <= 900 && viewH > viewW);
+  }
+
+  function layoutNarrowInsetRow() {
+    const stack = document.getElementById("inset-stack");
+    if (!stack) return;
+    if (!narrowInsetRowActive()) { stack.style.bottom = ""; return; }
+    const left = viewW <= 600 ? 12 : 24;
+    let highestTop = Infinity;
+    for (const id of ["map-controls", "btn-legend-reopen", "scrubber"]) {
+      const el = document.getElementById(id);
+      if (!el || el.hidden) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      // only elements that occupy the bottom-left horizontal area
+      if (r.left > left + 240) continue;
+      if (r.top < highestTop) highestTop = r.top;
+    }
+    if (!isFinite(highestTop)) highestTop = viewH - 12;
+    stack.style.bottom = Math.max(8, viewH - highestTop + 12) + "px";
+  }
+
   function fitNorthAmerica() {
+    layoutNarrowInsetRow();
+
     const samplePts = [
       [-142, 68], [-96, 72], [-53, 52], [-66, 44],
       [-125, 49], [-118, 32], [-96, 14.5], [-86, 21], [-105, 20],
@@ -376,7 +407,14 @@
     const hudH = hudEl ? hudEl.getBoundingClientRect().height : 100;
     const edge = viewW <= 600 ? 12 : 24;
     const topPad = hudH + edge + 10;
-    const botPad = viewW <= 600 ? 96 : 86;
+    let botPad = viewW <= 600 ? 96 : 86;
+    if (narrowInsetRowActive()) {
+      const stack = document.getElementById("inset-stack");
+      if (stack) {
+        const r = stack.getBoundingClientRect();
+        if (r.height > 2) botPad = Math.max(botPad, viewH - r.top + 12);
+      }
+    }
     const availW = Math.max(200, viewW - edge * 2);
     const availH = Math.max(200, viewH - topPad - botPad);
 
@@ -427,6 +465,8 @@
     }
     applyLegendCollapseDOM();
     updateMobileUiOcclusion();
+    layoutNarrowInsetRow();
+    if (window.__applyInsetManualState) window.__applyInsetManualState();
     render();
     if (state.expandedInset) renderExpandedInset();
   }
@@ -1328,12 +1368,75 @@
     if (state.expandedInset) renderExpandedInset();
   }
 
+  // v1.4.1 item 11: remove needle-thin simplification spikes (near-zero turn angle with a short base)
+  // without touching real bays, channels, or island tips. Applied identically to land polygons and border lines.
+  function isSpikeVertex(a, b, c) {
+    const v1x = a[0] - b[0], v1y = a[1] - b[1];
+    const v2x = c[0] - b[0], v2y = c[1] - b[1];
+    const n1 = Math.hypot(v1x, v1y), n2 = Math.hypot(v2x, v2y);
+    if (n1 === 0 || n2 === 0) return true;
+    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (n1 * n2)));
+    const ang = Math.acos(cos) * 180 / Math.PI;
+    if (ang >= 8) return false;
+    const base = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    return base < 0.12 && Math.max(n1, n2) < 0.6;
+  }
+
+  function despikeRing(ring) {
+    if (!ring || ring.length < 6) return ring;
+    const closed = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+    let pts = closed ? ring.slice(0, -1) : ring.slice();
+    let changed = true, guard = 0;
+    while (changed && guard++ < 6) {
+      changed = false;
+      const out = [];
+      const m = pts.length;
+      for (let i = 0; i < m; i++) {
+        if (!closed && (i === 0 || i === m - 1)) { out.push(pts[i]); continue; }
+        const a = pts[(i - 1 + m) % m], b = pts[i], c = pts[(i + 1) % m];
+        if (m - out.length > 4 && isSpikeVertex(a, b, c)) { changed = true; continue; }
+        out.push(b);
+      }
+      pts = out;
+      if (pts.length < 6) break;
+    }
+    if (closed) pts.push(pts[0]);
+    return pts;
+  }
+
+  function despikeLine(line) {
+    if (!line || line.length < 3) return line;
+    let pts = line.slice();
+    let changed = true, guard = 0;
+    while (changed && guard++ < 6) {
+      changed = false;
+      const out = [pts[0]];
+      for (let i = 1; i < pts.length - 1; i++) {
+        if (isSpikeVertex(pts[i - 1], pts[i], pts[i + 1]) && pts.length - 1 > 2) { changed = true; continue; }
+        out.push(pts[i]);
+      }
+      out.push(pts[pts.length - 1]);
+      pts = out;
+    }
+    return pts;
+  }
+
+  function despikeBorders(borders) {
+    for (const grp of ["us_states", "canada_provinces", "mexico_states"]) {
+      for (const st of borders[grp] || []) {
+        st.polygons = st.polygons.map(poly => poly.map(ring => despikeRing(ring)));
+      }
+    }
+    borders.subnational_borders = (borders.subnational_borders || []).map(l => despikeLine(l));
+    borders.country_borders = (borders.country_borders || []).map(l => despikeLine(l));
+  }
+
   async function loadAll() {
     // Restore any last-good live data so first paint can fall back cleanly if helper fails
     const savedLive = loadSavedJSON(LS_KEY_LIVE);
     if (savedLive) data.live = savedLive;
 
-    const [borders, ngplSegs, ngplMZ, ngplSta, eiaOk, liveOk, plants, tx, dcs, rstat, mlog] = await Promise.all([
+    const [borders, ngplSegs, ngplMZ, ngplSta, eiaOk, liveOk, plants, tx, dcs, rstat, mlog, lakes] = await Promise.all([
       fetchFreshJSON("data/north_america_borders.json"),
       fetchFreshJSON("data/ngpl_segments.geojson"),
       fetchFreshJSON("data/ngpl_market_zone.geojson"),
@@ -1345,9 +1448,23 @@
       fetchFreshJSON("data/data_centers.geojson"),
       fetchFreshJSON("data/refresh-status.json"),
       fetchFreshJSON("data/mismatch-log.json"),
+      fetchFreshJSON("data/lakes.json").catch(() => null),
     ]);
 
+    despikeBorders(borders);
     data.borders = borders;
+    data.lakes = lakes;
+    cache.greatLakes = [];
+    cache.otherLakes = [];
+    if (lakes) {
+      const pack = (rec) => ({
+        name: rec.name,
+        bbox: rec.bbox,
+        rings: rec.polygons.flat().map(ring => projectRing(ring, NA_PROJ)),
+      });
+      for (const rec of lakes.great_lakes || []) cache.greatLakes.push(pack(rec));
+      for (const rec of lakes.other_lakes || []) cache.otherLakes.push(pack(rec));
+    }
     data.ngplSegments = ngplSegs;
     data.ngplMarketZone = ngplMZ;
     data.ngplStations = ngplSta;
@@ -1488,5 +1605,7 @@
     applyLegendCollapseDOM();
     updateMobileUiOcclusion();
     render();
+    // v1.4.1 item 9: refit once after layout settles so the continental map clears the narrow inset row
+    requestAnimationFrame(() => { layoutNarrowInsetRow(); fitNorthAmerica(); render(); });
     requestAnimationFrame(animTick);
   }

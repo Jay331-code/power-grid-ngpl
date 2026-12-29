@@ -471,6 +471,127 @@
   bindSmallInset("inset-card-ak", "ak");
   bindSmallInset("inset-card-hi", "hi");
 
+  // =========================================================================
+  // v1.4.1 item 8: hide / swipe / restore Alaska & Hawaii insets
+  // =========================================================================
+  const LS_KEY_INSET_HIDDEN = "pg_ngpl_v141_inset_hidden";
+  function readInsetHidden() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LS_KEY_INSET_HIDDEN) || "{}");
+      return { ak: !!v.ak, hi: !!v.hi };
+    } catch (_) { return { ak: false, hi: false }; }
+  }
+  state.insetManualHidden = readInsetHidden();
+
+  function saveInsetHidden() {
+    try { localStorage.setItem(LS_KEY_INSET_HIDDEN, JSON.stringify(state.insetManualHidden)); } catch (_) {}
+  }
+
+  function applyInsetManualState() {
+    const zoomHidden = state.insetsHiddenByZoom;
+    for (const which of ["ak", "hi"]) {
+      const card = document.getElementById("inset-card-" + which);
+      const tab = document.getElementById("inset-restore-" + which);
+      const hidden = !!state.insetManualHidden[which];
+      if (card) {
+        card.classList.toggle("manual-hidden", hidden);
+        if (hidden) { card.setAttribute("aria-hidden", "true"); card.tabIndex = -1; }
+        else if (!zoomHidden) { card.setAttribute("aria-hidden", "false"); card.tabIndex = 0; }
+        card.style.transform = "";
+        card.style.opacity = "";
+      }
+      if (tab) tab.hidden = !hidden || zoomHidden;
+      const row = document.getElementById("btn-toggle-inset-" + which);
+      const rowState = document.getElementById("inset-toggle-" + which + "-state");
+      if (row) row.setAttribute("aria-pressed", hidden ? "false" : "true");
+      if (rowState) rowState.textContent = hidden ? "HIDDEN" : "SHOWN";
+    }
+    positionInsetRestoreTabs();
+  }
+
+  function positionInsetRestoreTabs() {
+    const stack = document.getElementById("inset-restore-stack");
+    const ctrls = document.getElementById("map-controls");
+    if (!stack || !ctrls) return;
+    let top = ctrls.getBoundingClientRect().top;
+    // immediately above the zoom controls, and never over an inset that is still shown
+    for (const which of ["ak", "hi"]) {
+      const card = document.getElementById("inset-card-" + which);
+      if (!card || state.insetManualHidden[which] || state.insetsHiddenByZoom) continue;
+      const cr = card.getBoundingClientRect();
+      if (cr.height > 2 && cr.top < top) top = cr.top;
+    }
+    stack.style.bottom = Math.max(8, window.innerHeight - top + 8) + "px";
+  }
+
+  function setInsetManualHidden(which, hidden) {
+    state.insetManualHidden[which] = !!hidden;
+    saveInsetHidden();
+    applyInsetManualState();
+    renderInsets();
+  }
+  window.__applyInsetManualState = applyInsetManualState;
+
+  for (const which of ["ak", "hi"]) {
+    const hideBtn = document.getElementById("inset-hide-" + which);
+    if (hideBtn) {
+      hideBtn.addEventListener("click", function(e) {
+        e.stopPropagation();
+        e.preventDefault();
+        setInsetManualHidden(which, true);
+      });
+      hideBtn.addEventListener("pointerdown", function(e) { e.stopPropagation(); });
+    }
+    const tab = document.getElementById("inset-restore-" + which);
+    if (tab) tab.addEventListener("click", function() { setInsetManualHidden(which, false); });
+    const row = document.getElementById("btn-toggle-inset-" + which);
+    if (row) row.addEventListener("click", function() { setInsetManualHidden(which, !state.insetManualHidden[which]); });
+
+    // Swipe / drag left to hide. Starts after 8 px; hides past 35% of width or a quick left flick.
+    const card = document.getElementById("inset-card-" + which);
+    if (card) {
+      let drag = null;
+      card.addEventListener("pointerdown", function(e) {
+        if (e.target.closest && e.target.closest(".inset-hide")) return;
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), active: false };
+      });
+      card.addEventListener("pointermove", function(e) {
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.active && Math.hypot(dx, dy) > 8 && Math.abs(dx) > Math.abs(dy)) {
+          drag.active = true;
+          try { card.setPointerCapture(e.pointerId); } catch (_) {}
+          card.classList.add("swiping");
+        }
+        if (drag.active) {
+          card.style.transform = "translateX(" + Math.min(0, dx) + "px)";
+          const w = card.getBoundingClientRect().width || 1;
+          card.style.opacity = String(Math.max(0.25, 1 - Math.max(0, -dx) / w));
+        }
+      });
+      const finish = function(e) {
+        if (!drag || drag.id !== e.pointerId) return;
+        const d = drag; drag = null;
+        card.classList.remove("swiping");
+        if (!d.active) return; // normal tap: click handler expands
+        const dx = e.clientX - d.x;
+        const dt = Math.max(1, performance.now() - d.t);
+        const w = card.offsetWidth || 1;
+        const flick = dx < -24 && (-dx / dt) > 0.5;
+        card.dataset.swiped = "1";
+        setTimeout(() => { delete card.dataset.swiped; }, 350);
+        if (-dx > 0.35 * w || flick) setInsetManualHidden(which, true);
+        else { card.style.transform = ""; card.style.opacity = ""; }
+      };
+      card.addEventListener("pointerup", finish);
+      card.addEventListener("pointercancel", finish);
+      card.addEventListener("click", function(e) {
+        if (card.dataset.swiped) { e.stopImmediatePropagation(); e.preventDefault(); }
+      }, true);
+    }
+  }
+  applyInsetManualState();
+
   // Expanded Inset modal interactions (Spec Item 3 & Decision 7)
   document.getElementById("btn-inset-close").onclick = function(e) { e.stopPropagation(); closeExpandedInset(); };
   document.getElementById("inset-modal-title").onclick = function(e) { e.stopPropagation(); closeExpandedInset(); };
@@ -654,7 +775,7 @@
   }
 
   window.__APP__ = {
-    version: "1.4.0", setPriceUnit, fmtPrice, eiaKeyUI,
+    version: "1.4.1", setPriceUnit, fmtPrice, eiaKeyUI,
     state, cache, data,
     albers: NA_PROJ,
     magnification,
@@ -665,6 +786,7 @@
     getRegionCarbon,
     getRegionFeedHealth,
     getRegionPrice,
+    getRegionLabelFreshness, PRICE_BANDS, CARBON_BANDS,
     getActiveFillFreshness,
     fmtAgeShort,
     pjmDelayInfo,
