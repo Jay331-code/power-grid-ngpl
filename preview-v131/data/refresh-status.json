@@ -1,0 +1,86 @@
+{
+  "dashboard_version": "1.3.0",
+  "generated_ct": "2026-12-28 03:05 PM CT",
+  "generated_utc": "2026-12-28T21:05:17Z",
+  "ngpl_footprint": {
+    "source": "Public NGPL Segment/PIN Map & EIA Public Corridor (v1.0.3)",
+    "license": "Public EBB / EIA Public GIS",
+    "fetched_ct": "2026-12-28 03:05 PM CT",
+    "data_timestamp_ct": "2026-07-01 (Official Jul 2026 Public Map)",
+    "segments": 38,
+    "stations": 51,
+    "storage_fields": 7,
+    "status": "ok"
+  },
+  "eia930": {
+    "source": "EIA-930 Electric Grid Monitor (Public Six-Month Bulk CSV)",
+    "license": "Public Domain (U.S. Energy Information Administration)",
+    "fetched_ct": "2026-12-28 03:05 PM CT",
+    "data_timestamp_ct": "2026-12-27 11:00 PM CT",
+    "flows_timestamp_ct": "2026-12-27 02:00 AM CT",
+    "regions": 13,
+    "hours": 72,
+    "us_demand_mw": 464134,
+    "strained_regions": 8,
+    "lagged": true,
+    "status": "ok",
+    "default_frame_index": 47,
+    "default_frame_reporting_regions": "13/13",
+    "default_frame_corridors": 15,
+    "default_frame_real_corridors": 15,
+    "default_frame_timestamp_ct": "2026-12-26 11:00 PM CT",
+    "default_frame_note": "Default replay frame 47 (2026-12-26 11:00 PM CT) is the latest complete reporting hour with full regional interchange, domestic corridors, and cross-border ties: 13/13 regions reporting, 15 corridors (15 metered)."
+  },
+  "power_plants": {
+    "source": "EIA-860 / EIA-860M / EIA-923 (Federal ArcGIS FeatureServer)",
+    "license": "Public Domain (EIA)",
+    "fetched_ct": "2026-12-28 03:05 PM CT",
+    "data_timestamp_ct": "EIA Period 202502",
+    "total_plants": 13251,
+    "alaska_plants": 145,
+    "hawaii_plants": 73,
+    "natural_gas_plants": 1967,
+    "gas_plants_near_ngpl_25mi": 258,
+    "size_kb": 4423.2,
+    "status": "ok"
+  },
+  "data_centers": {
+    "source": "FracTracker US Data Centers (public FeatureServer) + CC BY 4.0 cross-check (kiankyars, Epoch AI, Zenodo 25202602)",
+    "license": "Personal / Non-Commercial (FracTracker) + CC BY 4.0",
+    "fetched_ct": "2026-12-28 02:12 PM CT",
+    "data_timestamp_ct": "FracTracker edit 2026-12-28 02:03 AM CT",
+    "total_records": 1754,
+    "near_ngpl_25mi": 115,
+    "verified_by_open_data": 2,
+    "mismatch_flagged": 2,
+    "matched_mw_unlisted": 215,
+    "open_sites_not_in_fractracker": 335,
+    "size_kb": 923.4,
+    "status": "ok"
+  },
+  "north_america_borders": {
+    "source": "Natural Earth 10m Admin-1 States & Provinces (Public Domain)",
+    "us_states": 51,
+    "canada_provinces": 13,
+    "mexico_states": 33,
+    "status": "ok"
+  },
+  "live_markets": {
+    "source": "gridstatus (BSD-3) + Bank of Canada Valet API (FXCADUSD)",
+    "fetched_ct": "Dec 28, 8:22 PM CT",
+    "markets_with_price": [
+      "CISO",
+      "ERCO",
+      "IESO",
+      "ISNE",
+      "MISO",
+      "NYIS",
+      "SWPP"
+    ],
+    "fx_cad_usd": {
+      "rate_usd_per_cad": 0.6974,
+      "date": "2026-12-24"
+    },
+    "status": "ok"
+  }
+}
