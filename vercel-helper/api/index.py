@@ -197,3 +197,42 @@ class handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Do not log URLs, query strings, headers, or environment values.
         pass
+
+
+# WSGI entrypoint: newer Vercel Python builders look for a top-level `app`.
+def app(environ, start_response):
+    path = (environ.get("PATH_INFO") or "/").rstrip("/")
+    method = environ.get("REQUEST_METHOD", "GET").upper()
+    origin = environ.get("HTTP_ORIGIN")
+    headers = [("Vary", "Origin"), ("Cache-Control", "no-store, max-age=0"),
+               ("X-Content-Type-Options", "nosniff")]
+    if origin == ALLOWED_ORIGIN:
+        headers += [("Access-Control-Allow-Origin", ALLOWED_ORIGIN),
+                    ("Access-Control-Allow-Methods", "GET, OPTIONS"),
+                    ("Access-Control-Allow-Headers", "Content-Type"),
+                    ("Access-Control-Expose-Headers", "Retry-After, X-Helper-Cache, X-Helper-Cache-Age"),
+                    ("Access-Control-Max-Age", "600")]
+
+    def reply(status, body=b"", extra=()):
+        h = list(headers) + list(extra)
+        if body:
+            h += [("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(body)))]
+        start_response(status, h)
+        return [body] if body and method != "HEAD" else [b""]
+
+    def err(status, msg, extra=()):
+        return reply(status, json.dumps({"status": "error", "error": msg}).encode("utf-8"), extra)
+
+    if origin is not None and origin != ALLOWED_ORIGIN:
+        return err("403 Forbidden", "Origin not allowed")
+    if path not in ("/api/live", "/api/index", ""):
+        return err("404 Not Found", "Not found")
+    if method == "OPTIONS":
+        return reply("204 No Content")
+    if method != "GET":
+        return err("405 Method Not Allowed", "Method not allowed", [("Allow", "GET, OPTIONS")])
+    if not _allow_request():
+        return err("429 Too Many Requests", "Too many requests. Try again shortly.", [("Retry-After", "60")])
+    status, body, cache_state, age = get_live()
+    phrase = {200: "200 OK", 502: "502 Bad Gateway", 503: "503 Service Unavailable"}.get(status, f"{status} Status")
+    return reply(phrase, body, [("X-Helper-Cache", cache_state), ("X-Helper-Cache-Age", str(int(age)))])
