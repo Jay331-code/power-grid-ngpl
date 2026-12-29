@@ -180,6 +180,9 @@ def _describe_request_error(exc, key):
     bits = [type(exc).__name__]
     if isinstance(exc, urllib.error.HTTPError):
         bits.append(f"HTTP {exc.code}")
+        server = exc.headers.get("Server") if exc.headers else None
+        if server:
+            bits.append(f"server {server}")
         try:
             raw = exc.read(2000).decode("utf-8", "replace")
         except Exception:
@@ -197,7 +200,7 @@ def _describe_request_error(exc, key):
         elif isinstance(err, str) and err:
             bits.append(err)
         elif raw.strip():
-            bits.append(raw.strip()[:200])
+            bits.append(raw.strip()[:900])
     else:
         reason = getattr(exc, "reason", None)
         detail = str(reason if reason is not None else exc).strip()
