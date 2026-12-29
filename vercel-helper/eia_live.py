@@ -9,6 +9,7 @@ import json
 import re
 import time
 import types
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -162,6 +163,49 @@ def neighbor_lists_from_pair_flows(flows: dict) -> dict:
     return nbrs
 
 
+
+def _scrub_secret(text, key):
+    """Remove the EIA key and any api_key query value from an error string."""
+    text = "" if text is None else str(text)
+    if key:
+        for variant in {key, urllib.parse.quote(key, safe=""), urllib.parse.quote_plus(key)}:
+            if variant:
+                text = text.replace(variant, "[redacted]")
+    text = re.sub(r"(?i)(api_key=)[^&\s]+", r"\1[redacted]", text)
+    return text[:400]
+
+
+def _describe_request_error(exc, key):
+    """Short, key-free description of why an EIA request failed."""
+    bits = [type(exc).__name__]
+    if isinstance(exc, urllib.error.HTTPError):
+        bits.append(f"HTTP {exc.code}")
+        try:
+            raw = exc.read(2000).decode("utf-8", "replace")
+        except Exception:
+            raw = ""
+        try:
+            payload = json.loads(raw) if raw else None
+        except Exception:
+            payload = None
+        err = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(err, dict):
+            if err.get("code"):
+                bits.append(str(err.get("code")))
+            if err.get("message"):
+                bits.append(str(err.get("message")))
+        elif isinstance(err, str) and err:
+            bits.append(err)
+        elif raw.strip():
+            bits.append(raw.strip()[:200])
+    else:
+        reason = getattr(exc, "reason", None)
+        detail = str(reason if reason is not None else exc).strip()
+        if detail and detail != type(exc).__name__:
+            bits.append(detail)
+    return _scrub_secret("; ".join(b for b in bits if b), key)
+
+
 def _eia_api_rows(route: str, key: str, start_utc: datetime, extra: list) -> list:
     """Page through an EIA API v2 hourly route. Never logs the key."""
     rows = []
@@ -182,9 +226,14 @@ def _eia_api_rows(route: str, key: str, start_utc: datetime, extra: list) -> lis
         try:
             payload = http_get_json(url, timeout=90)
         except Exception as e:
-            raise RuntimeError(f"EIA API v2 {route} request failed ({type(e).__name__})") from None
+            raise RuntimeError(f"EIA API v2 {route} request failed ({_describe_request_error(e, key)})") from None
         if isinstance(payload, dict) and payload.get("error"):
-            raise RuntimeError(f"EIA API v2 {route} returned an error")
+            err = payload.get("error")
+            if isinstance(err, dict):
+                detail = "; ".join(str(err.get(k)) for k in ("code", "message") if err.get(k))
+            else:
+                detail = str(err)
+            raise RuntimeError(_scrub_secret(f"EIA API v2 {route} returned an error ({detail})", key))
         data = ((payload or {}).get("response") or {}).get("data") or []
         rows.extend(data)
         if len(data) < page:

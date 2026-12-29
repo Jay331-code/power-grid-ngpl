@@ -433,7 +433,16 @@ def fetch_helper_live() -> Dict[str, Any]:
         except Exception as exc:
             # Keep market data; the map falls back to its static EIA file.
             # Never return the upstream exception text, which may contain the key.
-            payload["eia930_error"] = f"EIA-930 fetch failed ({type(exc).__name__})"
+            detail = str(exc).strip()
+            try:
+                from eia_live import _scrub_secret
+                detail = _scrub_secret(detail, key)
+            except Exception:
+                detail = type(exc).__name__
+            if detail and detail != type(exc).__name__:
+                payload["eia930_error"] = f"EIA-930 fetch failed ({type(exc).__name__}: {detail})"
+            else:
+                payload["eia930_error"] = f"EIA-930 fetch failed ({type(exc).__name__})"
         payload["elapsed_s"] = round(max(payload.get("elapsed_s", 0), (now_utc() - started).total_seconds()), 2)
         return payload
 
