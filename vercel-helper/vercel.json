@@ -2,9 +2,19 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "functions": {
-    "api/live.py": {
+    "api/index.py": {
       "maxDuration": 300,
       "includeFiles": "{live_fetch.py,eia_live.py}"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/live",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/live/",
+      "destination": "/api/index"
+    }
+  ]
 }

@@ -155,7 +155,7 @@ class handler(BaseHTTPRequestHandler):
             self._error(403, "Origin not allowed")
             return False
         path = urlparse(self.path).path
-        if path not in ("/api/live", "/api/live/"):
+        if path.rstrip("/") not in ("/api/live", "/api/index", ""):
             self._error(404, "Not found")
             return False
         return True
